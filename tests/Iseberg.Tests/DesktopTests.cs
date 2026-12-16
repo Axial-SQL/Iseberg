@@ -1034,8 +1034,11 @@ public sealed class DesktopTests
             Layout(window);
             await window.Editor.ScriptEditorView.AnalyzeAsync();
             Layout(window);
-            Assert.Equal(offset, view.ScrollOffset);
-            Assert.Equal(offset, scroll.Offset);
+            // Rebuilding the line height tree can introduce subpixel rounding differences.
+            Assert.Equal(offset.X, view.HorizontalOffset);
+            Assert.Equal(offset.Y, view.VerticalOffset, 3);
+            Assert.Equal(offset.X, scroll.Offset.X);
+            Assert.Equal(offset.Y, scroll.Offset.Y, 3);
             Assert.Equal(start, editor.CaretOffset);
             Assert.Equal("xxxxxx", editor.SelectedText);
             Assert.Equal(start + 6, first.Document.GetOffset(area.Selection.StartPosition.Location));
@@ -1052,7 +1055,8 @@ public sealed class DesktopTests
             Assert.Equal("Date", editor.SelectedText);
             tabs.SelectedItem = first;
             Layout(window);
-            Assert.Equal(offset, view.ScrollOffset);
+            Assert.Equal(offset.X, view.HorizontalOffset);
+            Assert.Equal(offset.Y, view.VerticalOffset, 3);
             Assert.Equal(start, editor.CaretOffset);
 
             tabs.SelectedItem = second;
