@@ -37,6 +37,9 @@ public sealed class AnsiOutputParser
 
     public IReadOnlyList<OutputEntry> Parse(OutputEntry entry)
     {
+        if (pending.Length == 0 && foreground is null && background is null && !bold && !underline && !inverse &&
+            entry.Text.AsSpan().IndexOfAny('\x1b', '\b') < 0)
+            return entry.Text.Length == 0 ? [] : [entry];
         var text = pending + entry.Text;
         pending = "";
         var output = new List<OutputEntry>();

@@ -1,3 +1,4 @@
+using System.Text;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
 using Iseberg.Core;
@@ -54,6 +55,15 @@ public sealed class ConsoleBuffer : IReadOnlySectionProvider
         if (HasPrompt && end > start) yield return new SimpleSegment(start, end - start);
     }
 
+    internal bool HasCurrentPrompt(string value) => HasPrompt && rawPrompt == value;
+
+    internal void MarkOutputGap()
+    {
+        // The missing range might contain the end or reset of an escape sequence.
+        ansi = new();
+        Append(new(Environment.NewLine + UiText.Get("OutputTruncated") + Environment.NewLine, OutputKind.Warning));
+    }
+
     public void ShowPrompt(string value)
     {
         if (HasPrompt && rawPrompt == value) return;
@@ -104,11 +114,34 @@ public sealed class ConsoleBuffer : IReadOnlySectionProvider
 
     public void Append(OutputEntry entry) => AppendBatch([entry]);
 
+    private static IEnumerable<OutputEntry> CombinePlainText(IEnumerable<OutputEntry> entries)
+    {
+        OutputEntry? pending = null;
+        StringBuilder? combined = null;
+        foreach (var entry in entries)
+        {
+            // Do not join commands or escape fragments. They carry independent offsets and parser state.
+            var plain = entry.Kind != OutputKind.Command && entry.Text.AsSpan().IndexOfAny('\x1b', '\b') < 0;
+            if (pending is not null && plain && pending.Kind == entry.Kind && pending.Style == entry.Style)
+            {
+                (combined ??= new StringBuilder(pending.Text)).Append(entry.Text);
+                continue;
+            }
+            if (pending is not null)
+                yield return combined is null ? pending : pending with { Text = combined.ToString() };
+            combined = null;
+            pending = plain ? entry : null;
+            if (!plain) yield return entry;
+        }
+        if (pending is not null)
+            yield return combined is null ? pending : pending with { Text = combined.ToString() };
+    }
+
     public void AppendBatch(IEnumerable<OutputEntry> entries)
     {
         Mutate(() =>
         {
-            foreach (var entry in entries)
+            foreach (var entry in CombinePlainText(entries))
             {
                 if (entry.Kind == OutputKind.Command)
                 {
@@ -138,7 +171,7 @@ public sealed class ConsoleBuffer : IReadOnlySectionProvider
             Spans[^1] = Spans[^1] with { End = TranscriptEnd };
         else
             Spans.Add(new(start, TranscriptEnd, entry.Kind, start + entry.CodeStart,
-                entry.Kind == OutputKind.Command ? EditorAnalysis.Analyze(entry.Text[entry.CodeStart..]) : null, entry.Style, promptStyles));
+                entry.Kind == OutputKind.Command && entry.Text.Length <= 65536 ? EditorAnalysis.Analyze(entry.Text[entry.CodeStart..]) : null, entry.Style, promptStyles));
     }
 
     private void Trim()
@@ -147,12 +180,16 @@ public sealed class ConsoleBuffer : IReadOnlySectionProvider
         var line = Document.GetLineByOffset(TranscriptEnd - 400_000);
         var removed = line.Offset > 0 ? line.Offset : TranscriptEnd - 400_000;
         if (TranscriptEnd - removed > 500_000) removed = TranscriptEnd - 400_000;
+        if (removed < TranscriptEnd && char.IsLowSurrogate(Document.GetCharAt(removed)) &&
+            char.IsHighSurrogate(Document.GetCharAt(removed - 1))) removed++;
         Document.Remove(0, removed);
         TranscriptEnd -= removed;
         InputStart -= removed;
         var retained = Spans.Where(s => s.End > removed).Select(s => s with
         {
-            Start = Math.Max(0, s.Start - removed), End = s.End - removed, CodeStart = s.CodeStart - removed
+            Start = Math.Max(0, s.Start - removed), End = s.End - removed,
+            CodeStart = s.Analysis is null ? Math.Max(0, s.CodeStart - removed) : s.CodeStart - removed,
+            PromptStyles = s.Start < removed ? null : s.PromptStyles
         }).ToArray();
         Spans.Clear();
         Spans.AddRange(retained);

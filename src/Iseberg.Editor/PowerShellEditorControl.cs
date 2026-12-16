@@ -214,7 +214,7 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
         analysisCancellation?.Cancel();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         analysisCancellation = cancellation;
-        var snapshot = CaptureText();
+        var snapshotVersion = version;
         var generation = lifetime;
         var provider = analysisProvider;
         try
@@ -225,15 +225,18 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
                 PublishAnalysis(new(version, EditorAnalysisState.Unavailable, []));
                 return analysis;
             }
-            PublishAnalysis(new(snapshot.Version, EditorAnalysisState.Pending, []));
+            PublishAnalysis(new(snapshotVersion, EditorAnalysisState.Pending, []));
             if (debounce) await Task.Delay(100, cancellation.Token);
-            var result = await provider.AnalyzeAsync(new(snapshot.Text, snapshot.Version), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            // Delay materializing a complete document until the debounce survives.
+            var text = document.Text;
+            var result = await provider.AnalyzeAsync(new(text, snapshotVersion), cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
             SynchronizeVersion();
-            if (disposed || generation != lifetime || snapshot.Version != version)
+            if (disposed || generation != lifetime || snapshotVersion != version)
                 throw new OperationCanceledException("The analysis snapshot is stale.");
             ArgumentNullException.ThrowIfNull(result);
-            if (result.Version != snapshot.Version || result.State is not (EditorAnalysisState.Available or EditorAnalysisState.Unavailable))
+            if (result.Version != snapshotVersion || result.State is not (EditorAnalysisState.Available or EditorAnalysisState.Unavailable))
                 throw new InvalidOperationException("Analysis provider returned an invalid version or state.");
             if (result.Diagnostics.IsDefault || result.State == EditorAnalysisState.Unavailable && !result.Diagnostics.IsEmpty)
                 throw new InvalidOperationException("Analysis provider returned invalid diagnostics.");
@@ -241,7 +244,7 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
             {
                 if (diagnostic is null || diagnostic.Code is null || diagnostic.Message is null || !Enum.IsDefined(diagnostic.Severity))
                     throw new InvalidOperationException("Analysis provider returned an invalid diagnostic.");
-                diagnostic.Span.Validate(snapshot.Text.Length);
+                diagnostic.Span.Validate(text.Length);
             }
             PublishAnalysis(result);
             cancellation.Token.ThrowIfCancellationRequested();
@@ -249,17 +252,17 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
         }
         catch (Exception) when (cancellation.IsCancellationRequested)
         {
-            MarkAnalysisCancelled(generation, snapshot.Version, cancellation);
+            MarkAnalysisCancelled(generation, snapshotVersion, cancellation);
             throw new OperationCanceledException(cancellation.Token);
         }
         catch (OperationCanceledException)
         {
-            MarkAnalysisCancelled(generation, snapshot.Version, cancellation);
+            MarkAnalysisCancelled(generation, snapshotVersion, cancellation);
             throw;
         }
         catch
         {
-            if (!disposed && generation == lifetime && snapshot.Version == version)
+            if (!disposed && generation == lifetime && snapshotVersion == version)
                 PublishAnalysis(new(version, EditorAnalysisState.Failed, []));
             throw;
         }

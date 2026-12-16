@@ -1,3 +1,5 @@
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using System.Text;
 using Avalonia.Controls;
 using Iseberg.Core;
@@ -183,6 +185,207 @@ public sealed partial class WorkbenchControl
         if (remote) await owner.Engine.SaveRemoteFileAsync(tab.File, path, version);
         else await tab.File.SaveAsync(path, version);
         notifiedFileVersions.Remove(tab.RecoveryId);
+        return true;
+    }
+
+    private async Task PickFilesAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Open script",
+            AllowMultiple = true,
+            FileTypeFilter = [new("PowerShell scripts") { Patterns = ["*.ps1", "*.psm1", "*.psd1"] }, FilePickerFileTypes.All]
+        });
+        foreach (var file in files)
+        {
+            var path = file.TryGetLocalPath() ?? throw new IOException("Only local script files are supported.");
+            await OpenFileAsync(path);
+        }
+    }
+
+    /// <summary>Opens or selects a local script in the selected session, preserving encoding and duplicate-file prompts.</summary>
+    public async Task OpenFileAsync(string path)
+    {
+        VerifyAvailable();
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (Workbench.SelectedSession is not { } session) throw new InvalidOperationException("Create or select a PowerShell session before opening a file.");
+        var fullPath = Path.GetFullPath(path);
+        if (settings.WarnDuplicateFiles && Workbench.Sessions.Where(s => s != session).SelectMany(s => s.Files)
+                .Any(t => !t.File.IsRemote && string.Equals(t.File.Path, fullPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) &&
+            await Dialogs.ChooseAsync(HostWindow, "Duplicate file", "This script is already open in another PowerShell tab. Open another editable copy?", "Open", "Cancel") != "Open")
+            return;
+        var existing = session.Files.FirstOrDefault(tab => !tab.File.IsRemote && string.Equals(tab.File.Path, fullPath,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        var file = existing is null ? await ReadFileAsync(session, fullPath, remote: false) : existing.File;
+        if (file is null) return;
+        if (windowClosed || closingInProgress) throw new InvalidOperationException("The workbench closed while reading the file.");
+        if (!Workbench.Sessions.Contains(session)) throw new InvalidOperationException("The PowerShell tab was closed while opening the file.");
+        existing = session.Files.FirstOrDefault(tab => !tab.File.IsRemote && SameScript(tab.File.Path, fullPath));
+        var tab = existing ?? new ScriptTab(file);
+        if (existing is null)
+        {
+            tab.ReplaceBreakpoints(session.Breakpoints.Where(breakpoint => breakpoint.Spec.Kind == BreakpointKind.Line &&
+                !session.Engine.IsRemote && SameScript(breakpoint.Spec.ScriptPath, fullPath)).Select(breakpoint => breakpoint.Spec));
+            session.Files.Add(tab);
+        }
+        session.SelectedFile = tab;
+        if (Workbench.SelectedSession == session) DisplayFile();
+        RememberFile(fullPath);
+        if (initialized && !restoringWorkbench) await SaveWorkbenchAsync();
+    }
+
+    private Task<bool> SaveFileAsync(ScriptTab tab, bool saveAs = false, string? targetPath = null) =>
+        WithFileOperationAsync(tab, () => SaveCoreAsync(tab, saveAs, targetPath));
+
+    private async Task<bool> SaveCoreAsync(ScriptTab tab, bool saveAs, string? targetPath)
+    {
+        var owner = DocumentOwner(tab);
+        if (tab.File.IsRemote || tab.File.Path is null && owner.Engine.IsRemote)
+        {
+            var previousRemotePath = tab.File.Path;
+            var remotePath = targetPath ?? tab.File.Path;
+            if (remotePath is null || saveAs && targetPath is null)
+                remotePath = await Dialogs.AskAsync(HostWindow, UiText.Get("SaveRemoteFile"), UiText.Get("RemoteFilePath"), remotePath ?? "");
+            if (remotePath is null) return false;
+            if (!await SaveWithConflictCheckAsync(owner, tab, remotePath, remote: true)) return false;
+            await UpdateRecoveryAfterSaveAsync(owner, tab);
+            if (previousRemotePath is not null && !string.Equals(previousRemotePath, tab.File.Path, StringComparison.Ordinal))
+                await owner.Engine.SetBreakpointsAsync(previousRemotePath, []);
+            await owner.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
+            tab.AcknowledgeBreakpointLines();
+            await RefreshDebuggerAsync(owner, reconcile: true);
+            RefreshCaret();
+            return true;
+        }
+        var path = targetPath ?? tab.File.Path;
+        if (path is null || saveAs && targetPath is null)
+        {
+            var result = await StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = "Save script",
+                SuggestedFileName = tab.File.Name,
+                DefaultExtension = "ps1",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = [new("PowerShell script") { Patterns = ["*.ps1"] }, FilePickerFileTypes.All]
+            });
+            if (result is null) return false;
+            path = result.TryGetLocalPath() ?? throw new IOException("Only local script files are supported.");
+        }
+        path = Path.GetFullPath(path);
+        var previousPath = tab.File.Path;
+        if (!await SaveWithConflictCheckAsync(owner, tab, path, remote: false)) return false;
+        await UpdateRecoveryAfterSaveAsync(owner, tab);
+        if (FileInCurrentRunspace(owner, tab) && (owner.Engine.State == SessionState.Ready || owner.Engine.IsDebuggerPaused))
+        {
+            if (previousPath is not null && !SameScript(previousPath, tab.File.Path))
+                await owner.Engine.SetBreakpointsAsync(previousPath, []);
+            await owner.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
+            tab.AcknowledgeBreakpointLines();
+            await RefreshDebuggerAsync(owner, reconcile: true);
+        }
+        RememberFile(path);
+        RefreshCaret();
+        return true;
+    }
+
+    private void RememberFile(string path)
+    {
+        settings.RecentFiles.RemoveAll(p => string.Equals(p, path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        settings.RecentFiles.Insert(0, path);
+        if (settings.RecentFiles.Count > settings.RecentFileCount) settings.RecentFiles.RemoveRange(settings.RecentFileCount, settings.RecentFiles.Count - settings.RecentFileCount);
+        PopulateRecentMenu();
+    }
+
+    private void PopulateRecentMenu()
+    {
+        RecentMenu.Items.Clear();
+        foreach (var recent in settings.RecentFiles.Take(settings.RecentFileCount))
+        {
+            var item = new MenuItem { Header = $"_{RecentMenu.Items.Count + 1} {recent.Replace("_", "__")}" };
+            item.Click += async (_, _) => await GuardAsync(() => OpenFileAsync(recent));
+            RecentMenu.Items.Add(item);
+        }
+        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
+    }
+
+    private async Task<bool> ConfirmSaveAsync(ScriptTab tab)
+    {
+        if (fileOperations.Contains(tab)) throw new InvalidOperationException("Wait for the save or reload to finish before closing.");
+        if (!tab.File.IsDirty) return true;
+        var result = await Dialogs.ChooseAsync(HostWindow, "Save changes", $"Save changes to {tab.File.Name}?", "Save", "Don't Save", "Cancel");
+        if (result == "Don't Save") return true;
+        if (result != "Save" || !await SaveFileAsync(tab)) return false;
+        if (tab.File.IsDirty) throw new InvalidOperationException("The document was edited while saving. Closing was canceled to preserve those edits.");
+        return true;
+    }
+
+    private async Task<bool> CloseFileAsync(SessionModel session, ScriptTab tab)
+    {
+        if (session.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt)
+            throw new InvalidOperationException("Stop execution before closing a script.");
+        if (!await ConfirmSaveAsync(tab)) return false;
+        var closingText = tab.File.Text;
+        var closingEncoding = tab.File.EncodingChoice;
+        await autoSaveTask;
+        if (tab.File.Path is not null && FileInCurrentRunspace(session, tab)) await session.Engine.SetBreakpointsAsync(tab.File.Path, []);
+        if (tab.File.Text != closingText || tab.File.EncodingChoice != closingEncoding || fileOperations.Contains(tab))
+            throw new InvalidOperationException("The document changed while closing. Check your changes and try again.");
+        RemoveRecovery(tab.RecoveryId);
+        notifiedFileVersions.Remove(tab.RecoveryId);
+        Scripting.Tab(session).Forget(tab);
+        session.Files.Remove(tab);
+        await RefreshDebuggerAsync(session, reconcile: true);
+        if (session.SelectedFile == tab) session.SelectedFile = session.Files.LastOrDefault();
+        if (session.Files.Count == 0 && Workbench.SelectedSession == session) NewFile();
+        DisplayFile();
+        return true;
+    }
+
+    private async void OnCloseFile(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: ScriptTab tab } && Workbench.SelectedSession is { } session)
+            await GuardAsync(() => CloseFileAsync(session, tab));
+    }
+
+    private async void OnCloseSession(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: SessionModel session })
+            await GuardAsync(async () => await CloseSessionCoreAsync(session));
+    }
+
+    private async Task<bool> CloseSessionCoreAsync(SessionModel session)
+    {
+        if (session.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt)
+        {
+            if (await Dialogs.ChooseAsync(HostWindow, "Stop execution", "Stop the running command and close this PowerShell tab?", "Stop", "Cancel") != "Stop")
+                return false;
+            await session.Engine.StopAsync();
+        }
+        var confirmed = new List<(ScriptTab Tab, string Text, ScriptEncoding Encoding)>();
+        foreach (var file in session.Files.ToArray())
+        {
+            if (!await ConfirmSaveAsync(file)) return false;
+            confirmed.Add((file, file.File.Text, file.File.EncodingChoice));
+        }
+        if (session.Engine.State == SessionState.Ready)
+            await RefreshDebuggerAsync(session, reconcile: true);
+        await SaveDebuggerSettingsAsync(session);
+        await autoSaveTask;
+        if (session.Files.Count != confirmed.Count || confirmed.Any(item => !session.Files.Contains(item.Tab) ||
+            item.Tab.File.Text != item.Text || item.Tab.File.EncodingChoice != item.Encoding || fileOperations.Contains(item.Tab)))
+            throw new InvalidOperationException("Documents changed while closing. Review them before closing the tab.");
+        foreach (var file in session.Files)
+        {
+            RemoveRecovery(file.RecoveryId);
+            notifiedFileVersions.Remove(file.RecoveryId);
+        }
+        await session.Engine.DisposeAsync();
+        Workbench.Sessions.Remove(session);
+        if (Workbench.SelectedSession == session) Workbench.SelectedSession = Workbench.Sessions.LastOrDefault();
+        if (Workbench.Sessions.Count == 0 && !closingInProgress) await NewSessionAsync();
+        DisplaySession();
         return true;
     }
 }

@@ -10,14 +10,24 @@ internal sealed class WorkbenchAnalysisProvider : IEditorAnalysisProvider
     public long Version { get; private set; }
     public ScriptAnalysis? Parsed { get; private set; }
 
-    public Task<EditorAnalysisResult> AnalyzeAsync(EditorAnalysisRequest request, CancellationToken cancellationToken)
+    private readonly SemaphoreSlim analysisGate = new(1, 1);
+
+    public async Task<EditorAnalysisResult> AnalyzeAsync(EditorAnalysisRequest request, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        Parsed = EditorAnalysis.Analyze(request.Text);
-        Version = request.Version;
-        return Task.FromResult(new EditorAnalysisResult(request.Version, EditorAnalysisState.Available,
-            Parsed.Errors.Select(error => new EditorDiagnostic(error.ErrorId, error.Message, EditorDiagnosticSeverity.Error,
-                new(error.Extent.StartOffset, error.Extent.EndOffset - error.Extent.StartOffset))).ToImmutableArray()));
+        // PowerShell parsing itself is synchronous. Queue at most one parser per editor,
+        // and never let a superseded result replace the current document's colorization.
+        await analysisGate.WaitAsync(cancellationToken);
+        try
+        {
+            var parsed = await Task.Run(() => EditorAnalysis.Analyze(request.Text), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Parsed = parsed;
+            Version = request.Version;
+            return new EditorAnalysisResult(request.Version, EditorAnalysisState.Available,
+                parsed.Errors.Select(error => new EditorDiagnostic(error.ErrorId, error.Message, EditorDiagnosticSeverity.Error,
+                    new(error.Extent.StartOffset, error.Extent.EndOffset - error.Extent.StartOffset))).ToImmutableArray());
+        }
+        finally { analysisGate.Release(); }
     }
 }
 

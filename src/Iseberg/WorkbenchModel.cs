@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -123,7 +122,7 @@ public sealed class ScriptTab : ObservableModel
 public sealed class SessionModel : ObservableModel
 {
     private ScriptTab? selectedFile;
-    private readonly ConcurrentQueue<OutputEntry> output = new();
+    private readonly PendingOutput output = new();
     public string Name { get; }
     public string DisplayName => Engine.IsRemote ? $"{Name} [{Engine.RemoteComputerName}]" : Name;
     internal void RefreshRunspaceIdentity() => Changed(nameof(DisplayName));
@@ -149,6 +148,7 @@ public sealed class SessionModel : ObservableModel
     public IReadOnlyList<DebugBreakpoint> Breakpoints { get; set; } = [];
     public bool DebuggerPaneVisible { get; set; }
     internal int DebugRevisionCounter;
+    internal int CommandRequestVersion;
     internal SemaphoreSlim DebugRefreshGate { get; } = new(1, 1);
     public bool Evaluating { get; set; }
     internal bool PendingRunspaceRefresh { get; set; }
@@ -165,27 +165,26 @@ public sealed class SessionModel : ObservableModel
         Name = name;
         Engine = new(snippetDirectory);
         Engine.Output += output.Enqueue;
+        Engine.ConsoleCleared += () => output.Clear(clearTranscript: true);
     }
 
     public bool FlushOutput()
     {
-        var changed = !output.IsEmpty;
-        var batch = new List<OutputEntry>();
-        while (batch.Count < 2000 && output.TryDequeue(out var entry)) batch.Add(entry);
-        if (batch.Count > 0) Console.AppendBatch(batch);
+        var changed = output.Drain(Console);
         if ((Engine.State == SessionState.Ready || Engine.IsDebuggerPaused || Engine.IsNestedPromptActive) && !Evaluating && output.IsEmpty)
         {
             changed |= Console.CompleteOutput();
-            changed |= !Console.HasPrompt;
-            Console.ShowPrompt(Engine.IsNestedPromptActive ? Engine.NestedPrompt :
-                Engine.State == SessionState.Debugging ? Engine.DebugPrompt : Engine.Prompt);
+            var prompt = Engine.IsNestedPromptActive ? Engine.NestedPrompt :
+                Engine.State == SessionState.Debugging ? Engine.DebugPrompt : Engine.Prompt;
+            changed |= !Console.HasCurrentPrompt(prompt);
+            Console.ShowPrompt(prompt);
         }
         return changed;
     }
 
     public void ClearOutput()
     {
-        while (output.TryDequeue(out _)) { }
+        output.Clear(clearTranscript: false);
         Console.Clear();
     }
 }

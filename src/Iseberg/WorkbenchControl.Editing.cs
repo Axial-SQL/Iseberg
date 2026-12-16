@@ -1,0 +1,135 @@
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
+using AvaloniaEdit;
+using Iseberg.Core;
+
+namespace Iseberg;
+
+public sealed partial class WorkbenchControl
+{
+    private async Task ReplaceAsync()
+    {
+        if (ScriptEditor.IsReadOnly) throw new InvalidOperationException("Resume or stop debugging before replacing script text.");
+        await new ReplaceWindow(ScriptEditor).ShowDialog(HostWindow);
+        ScriptEditor.TextArea.Focus();
+    }
+
+    private void NavigateBrace(bool select)
+    {
+        var editor = editTarget == ConsoleEditor ? ConsoleEditor : ScriptEditor;
+        var start = editor == ConsoleEditor ? displayedSession?.Console.InputStart ?? editor.Document.TextLength : 0;
+        if (editor.CaretOffset < start) return;
+        var pair = EditorAnalysis.MatchingBrace(editor.Document.GetText(start, editor.Document.TextLength - start), editor.CaretOffset - start);
+        if (pair is not { } braces) { StatusText.Text = UiText.Get("NoMatchingBrace"); return; }
+        var relativeCaret = editor.CaretOffset - start;
+        var atOpen = relativeCaret == braces.Open || relativeCaret != braces.Close && relativeCaret - 1 == braces.Open;
+        if (editor == ScriptEditor)
+            foreach (var fold in (folding?.AllFoldings ?? []).Where(f => f.StartOffset <= start + braces.Close && f.EndOffset >= start + braces.Open))
+                fold.IsFolded = false;
+        if (select) editor.Select(start + braces.Open, braces.Close - braces.Open + 1);
+        else editor.CaretOffset = start + (atOpen ? braces.Close : braces.Open);
+        editor.ScrollTo(editor.TextArea.Caret.Line, editor.TextArea.Caret.Column);
+        editor.TextArea.Focus();
+    }
+
+    private async Task GoToLineAsync()
+    {
+        var input = await Dialogs.AskAsync(HostWindow, "Go to line", $"Line number (1 - {ScriptEditor.Document.LineCount}):");
+        if (input is null) return;
+        if (!int.TryParse(input, out var line) || line < 1 || line > ScriptEditor.Document.LineCount)
+            throw new InvalidOperationException("Enter a valid line number.");
+        ScriptEditor.TextArea.Caret.Line = line;
+        ScriptEditor.ScrollToLine(line);
+        ScriptEditor.TextArea.Focus();
+    }
+
+    private async Task InsertSnippetAsync()
+    {
+        if (ScriptEditor.IsReadOnly || displayedFile is null) return;
+        var snippets = await LoadSnippetsAsync();
+        var snippet = await new SnippetWindow(snippets).ShowDialog<PowerShellSnippet?>(HostWindow);
+        if (snippet is null || ScriptEditor.IsReadOnly) return;
+        var firstLine = ScriptEditor.Document.GetLineByNumber(1);
+        var newLine = firstLine.DelimiterLength == 0 ? Environment.NewLine :
+            ScriptEditor.Document.GetText(firstLine.EndOffset, firstLine.DelimiterLength);
+        InsertSnippet(ScriptEditor, snippet, newLine);
+        ScriptEditor.TextArea.Focus();
+    }
+
+    public static void InsertSnippet(TextEditor editor, PowerShellSnippet snippet, string newLine)
+    {
+        if (editor.IsReadOnly) throw new InvalidOperationException(UiText.Get("ReadOnlyReplace"));
+        var offset = editor.SelectionStart;
+        var line = editor.Document.GetLineByOffset(offset);
+        var prefix = editor.Document.GetText(line.Offset, offset - line.Offset);
+        var indentation = new string(prefix.TakeWhile(c => c is ' ' or '\t').ToArray());
+        var expanded = snippet.Expand(indentation, newLine);
+        editor.Document.Replace(offset, editor.SelectionLength, expanded.Text);
+        editor.TextArea.ClearSelection();
+        editor.CaretOffset = offset + expanded.Caret;
+    }
+
+    private async Task<IReadOnlyList<PowerShellSnippet>> LoadSnippetsAsync(bool includeDefaults = true)
+    {
+        var loaded = displayedSession is { } session ? await session.Engine.Snippets.LoadAsync() : await SnippetCatalog.LoadAsync();
+        if (loaded.Errors.Count > 0)
+        {
+            var message = string.Join(Environment.NewLine, loaded.Errors);
+            System.Diagnostics.Trace.TraceError("Could not load snippets: {0}", message);
+            await Dialogs.ChooseAsync(HostWindow, UiText.Get("SnippetLoadError"), message, UiText.Get("OK"));
+        }
+        return (includeDefaults && settings.UseDefaultSnippets ? SnippetCatalog.BuiltIns : [])
+            .Concat(loaded.Snippets).Distinct().ToArray();
+    }
+
+    private async Task CreateSnippetAsync()
+    {
+        if (ScriptEditor.IsReadOnly || ScriptEditor.SelectionLength == 0)
+            throw new InvalidOperationException(UiText.Get("SelectSnippetCode"));
+        var code = ScriptEditor.SelectedText;
+        var title = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetTitle"));
+        if (title is null) return;
+        if (string.IsNullOrWhiteSpace(title)) throw new InvalidOperationException(UiText.Get("SnippetTitleRequired"));
+        var description = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetDescription"));
+        if (description is null) return;
+        var author = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetAuthor"));
+        if (author is null) return;
+        await SnippetCatalog.SaveAsync(Path.Combine(hostingOptions.SnippetDirectory ?? SnippetCatalog.UserDirectory, Guid.NewGuid().ToString("N") + ".snippets.ps1xml"),
+            [new(title, description, author, code)]);
+        StatusText.Text = UiText.Get("SnippetSaved");
+    }
+
+    private async Task ImportSnippetsAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = UiText.Get("ImportSnippets"), AllowMultiple = true,
+            FileTypeFilter = [new("PowerShell snippets") { Patterns = ["*.snippets.ps1xml"] }]
+        });
+        var imported = new List<PowerShellSnippet>();
+        foreach (var file in files)
+        {
+            var path = file.TryGetLocalPath() ?? throw new IOException("Only local snippet files are supported.");
+            imported.AddRange(SnippetCatalog.Parse(await File.ReadAllTextAsync(path)));
+        }
+        if (imported.Count == 0) return;
+        var existing = await LoadSnippetsAsync(includeDefaults: false);
+        var added = imported.Distinct().Except(existing).ToArray();
+        if (added.Length > 0)
+            await SnippetCatalog.SaveAsync(Path.Combine(hostingOptions.SnippetDirectory ?? SnippetCatalog.UserDirectory, Guid.NewGuid().ToString("N") + ".snippets.ps1xml"), added);
+        StatusText.Text = string.Format(UiText.Get("SnippetsImported"), added.Length);
+    }
+
+    private async Task ExportSnippetsAsync()
+    {
+        var snippets = await LoadSnippetsAsync(includeDefaults: false);
+        if (snippets.Count == 0) throw new InvalidOperationException(UiText.Get("NoCustomSnippets"));
+        var file = await StorageProvider.SaveFilePickerAsync(new()
+        {
+            Title = UiText.Get("ExportSnippets"), SuggestedFileName = "Custom.snippets.ps1xml", ShowOverwritePrompt = true,
+            FileTypeChoices = [new("PowerShell snippets") { Patterns = ["*.snippets.ps1xml"] }]
+        });
+        if (file is null) return;
+        await SnippetCatalog.SaveAsync(file.TryGetLocalPath() ?? throw new IOException("Only local snippet files are supported."), snippets);
+    }
+}
