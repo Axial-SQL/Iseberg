@@ -1,4 +1,7 @@
-param([switch]$NativeSmoke, [switch]$RefreshConsumerLocks)
+param(
+    [switch] $NativeSmoke = ($IsWindows -and $env:GITHUB_ACTIONS -eq 'true'),
+    [switch] $RefreshConsumerLocks
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -49,5 +52,8 @@ Invoke-DotNet test $tests -c Release --no-restore --verbosity minimal --logger t
 Invoke-DotNet build $hostProject -c Release --no-restore --verbosity minimal
 if ($NativeSmoke) {
     if (-not $IsWindows) { throw 'Native smoke currently covers Windows only.' }
-    Invoke-DotNet run --project $hostProject -c Release --no-build -- --smoke
+    $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
+    $start.ArgumentList.Add((Join-Path (Split-Path $hostProject) 'bin/Release/net10.0/EditorHost.dll'))
+    $start.ArgumentList.Add('--smoke')
+    & (Join-Path $PSScriptRoot 'Invoke-IsebergCheck.ps1') -StartInfo $start -Name 'Native editor' -ExpectedText 'PASS: native Windows'
 }

@@ -37,13 +37,16 @@ Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $publish
 $name = "Iseberg-$Version-$Runtime"
 
 if ($IsWindows) {
-    Compress-Archive -Path (Join-Path $publish '*') -DestinationPath (Join-Path $output "$name.zip")
+    $archive = Join-Path $staging "$name.zip"
+    [IO.Compression.ZipFile]::CreateFromDirectory($publish, $archive)
+    & (Join-Path $root 'build' 'Test-Distribution.ps1') -Archive $archive
     dotnet tool restore
     dotnet tool run wix -- extension add WixToolset.UI.wixext/5.0.2
     dotnet tool run wix -- build (Join-Path $PSScriptRoot 'Windows.wxs') -arch x64 `
         -d "PublishDir=$publish" -d "Version=$numericVersion" -ext WixToolset.UI.wixext/5.0.2 `
         -o (Join-Path $output "$name.msi")
     dotnet tool run wix -- msi validate (Join-Path $output "$name.msi")
+    Move-Item -LiteralPath $archive -Destination $output
 } elseif ($IsMacOS) {
     $app = Join-Path $staging 'Iseberg.app'
     $contents = Join-Path $app 'Contents'

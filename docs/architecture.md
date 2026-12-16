@@ -8,6 +8,9 @@ Iseberg is a cross-platform desktop workbench inspired by PowerShell ISE.
 |---|---|
 | Avalonia application and `MainWindow` | Standalone desktop lifecycle, file activation, window geometry/title, initialization and close confirmation |
 | `WorkbenchControl` and `WorkbenchOptions` | Embeddable workbench, host configuration, sessions/documents, layouts, menus, dialogs, keyboard routing and asynchronous lifetime |
+| Workbench files, persistence and editing partial classes | Document ownership, version checks, recovery, snippets and navigation |
+| Workbench commands and completion partial classes | Runspace-scoped metadata, command forms and current-document completion |
+| DesktopTheme and WorkbenchPalettes | Application appearance changes, system contrast and editor preferences scoped to the workbench |
 | `WorkbenchModel` and `SessionModel` | Independent session presentation, file tabs, command history and output batching |
 | `Iseberg.Editor.PowerShellEditorControl`, `AccessibleTextEditor`, `EditorStyles` and `EditorCompletionPopup` | Shared Avalonia 12 editing view, document/version/lifetime handling, find/accessibility, host analysis/completion seams and scoped presentation, without an engine dependency |
 | `WorkbenchEditorProviders` | Explicit workbench analysis/completion adapters; retain runtime-aware PowerShell syntax, folding and completion in the owning workbench |
@@ -87,6 +90,14 @@ The [ISE compatibility surface](ise-compatibility.md) is a desktop facade inject
 Host snippet cmdlets access a per-session `IseSnippetService` through `WorkbenchHostServices`, independent of the desktop facade. New files use the safe XML serializer and atomic move, refusing overwrite unless forced; Get returns user snippet `FileInfo` objects. Imports validate XML before publishing session-only entries, without executing modules or snippet code. The picker and `$psISE` snippet enumeration combine the existing saved catalog with the owning session's imports. Custom menus/imports are not serialized in workbench checkpoints.
 
 Native title bars and file dialogs follow the host operating system.
+
+## Responsiveness and consistency
+
+The editor delays creating an analysis snapshot until its debounce completes. The workbench serializes parser work per editor on a background thread. An edit invalidates its predecessor even when the synchronous parser finishes late. Automatic completion first checks the typed character and only copies the editable input for the console. Rendering uses ordered token and span ranges to locate the visible text. Optional XML highlighting and syntax analysis of echoed commands are limited to 65,536 UTF-16 code units. This limit does not change execution.
+
+PendingOutput holds at most 16,384 records or 384,000 UTF-16 code units per session. Producers append under a short lock. Each drain takes at most 2,000 records and stops after crossing 128,000 code units. Rendering runs after releasing the lock. Eviction is reported in the transcript and resets partial ANSI state. Clear-Host discards earlier queued output before later writes appear. Commands keep their prompt offsets. Compatible plain writes share one insertion. The console is a rolling display, so use file redirection for complete logs.
+
+A save serializes competing same-process commits, checks the expected content version and replaces the destination from a temporary sibling. If a tab changes during the write, its new text remains dirty and eligible for recovery. A named F5 run checks file identity and the engine connection after asynchronous work. External processes can still change the path between validation and PowerShell opening it. See the [engineering review](engineering-review.md) for verification and limits.
 
 ## Compact distribution
 

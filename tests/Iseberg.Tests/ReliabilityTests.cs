@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Iseberg.Core;
 using Xunit;
 
@@ -169,6 +171,34 @@ public sealed class ReliabilityTests
             Assert.Equal(SessionState.Ready, control.Workbench.SelectedSession!.Engine.State);
         }
         finally { await control.DisposeAsync(); host.Close(); directory.Delete(true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunWithoutSavingMustStillMatchTheRequestedDocument(bool modify)
+    {
+        var control = new WorkbenchControl(new() { EnableCommandsPane = false, Preferences = new() { PromptToSaveBeforeRun = true } });
+        var host = new Window { Content = control };
+        try
+        {
+            host.Show();
+            await control.InitializeAsync();
+            var session = control.Workbench.SelectedSession!;
+            var tab = control.CreateDocument("'original'");
+            var run = control.RunDocumentAsync();
+            var dialog = Assert.Single(host.OwnedWindows);
+            if (modify) tab.Document.Text = "'replacement'";
+            else control.CreateDocument("'different tab'");
+            dialog.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Run without saving")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+            Assert.Contains("changed", error.Message);
+            Assert.Equal(SessionState.Ready, session.Engine.State);
+            Assert.DoesNotContain("original", session.Console.Document.Text);
+            Assert.DoesNotContain("replacement", session.Console.Document.Text);
+        }
+        finally { await control.DisposeAsync(); host.Close(); }
     }
 
     [AvaloniaFact]

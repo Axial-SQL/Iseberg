@@ -721,15 +721,29 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         {
             if (session.Engine.IsRemote && file.File.Path is not null && !file.File.IsRemote)
                 throw new InvalidOperationException("Open or save the script on the remote machine before running a named script. F8 can run local text remotely.");
+            // A host can still change the selected document or edit it behind a modal dialog.
+            var document = file.File;
+            var requestedText = document.Text;
+            void VerifyRequest()
+            {
+                VerifyOwnedFile(session, file);
+                if (closingInProgress || displayedSession != session || displayedFile != file ||
+                    session.Engine.RunspaceId != runspaceId || file.File != document || document.Text != requestedText ||
+                    fileOperations.Contains(file))
+                    throw new InvalidOperationException("The document or connection changed. Check the script before running again.");
+            }
+            VerifyRequest();
             if (settings.PromptToSaveBeforeRun && file.File.IsDirty)
             {
                 var answer = await Dialogs.ChooseAsync(HostWindow, "Save before running", $"Save {file.File.Name} before running?", "Save", "Run without saving", "Cancel");
                 if (answer is null or "Cancel") return;
+                VerifyRequest();
                 if (answer == "Save" && !await SaveFileAsync(file)) return;
+                VerifyRequest();
                 if (answer == "Run without saving")
                 {
                     if (file.File.Breakpoints.Count > 0) throw new InvalidOperationException("Save this script to run with breakpoints.");
-                    await session.Engine.ExecuteAsync(file.File.Text);
+                    await session.Engine.ExecuteAsync(requestedText);
                     await RefreshDebuggerAsync(session, reconcile: true);
                     FlushOutput(); RefreshState(); return;
                 }
@@ -737,14 +751,21 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             if (file.File.Path is not null || file.File.Breakpoints.Count > 0)
             {
                 if ((file.File.IsDirty || file.File.Path is null) && !await SaveFileAsync(file)) return;
-                foreach (var tab in session.Files.Where(tab => tab.File.Path is not null && FileInCurrentRunspace(session, tab)))
+                VerifyRequest();
+                foreach (var tab in session.Files.ToArray())
                 {
-                    await session.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
+                    if (!session.Files.Contains(tab) || tab.File.Path is not { } path || !FileInCurrentRunspace(session, tab)) continue;
+                    var breakpoints = tab.LineBreakpoints;
+                    await session.Engine.SetLineBreakpointsAsync(path, breakpoints);
+                    VerifyRequest();
+                    if (tab.File.Path != path || !breakpoints.SequenceEqual(tab.LineBreakpoints))
+                        throw new InvalidOperationException("The breakpoints changed. Check the script before running again.");
                     tab.AcknowledgeBreakpointLines();
                 }
             }
             if (file.File.Path is not null) await VerifyRunTargetAsync(session, file, runspaceId);
-            await session.Engine.ExecuteAsync(file.File.Text, file.File.Path);
+            VerifyRequest();
+            await session.Engine.ExecuteAsync(requestedText, file.File.Path);
         }
         await RefreshDebuggerAsync(session, reconcile: true);
         FlushOutput();

@@ -42,9 +42,12 @@ public sealed partial class WorkbenchControl
         var file = tab.File;
         if (file.Path is null || file.IsDirty || !FileInCurrentRunspace(session, tab) || session.Engine.RunspaceId != runspaceId)
             throw new InvalidOperationException("The document or connection changed. Check the script before running again.");
+        var expectedPath = file.Path;
+        var expectedVersion = file.SavedVersion;
         var changed = file.IsRemote ? await session.Engine.HasRemoteFileChangesAsync(file) : await file.HasExternalChangesAsync();
         VerifyOwnedFile(session, tab);
-        if (changed || file != tab.File || file.IsDirty || session.Engine.RunspaceId != runspaceId || fileOperations.Contains(tab))
+        if (changed || file != tab.File || file.IsDirty || file.Path != expectedPath || file.SavedVersion != expectedVersion ||
+            session.Engine.RunspaceId != runspaceId || fileOperations.Contains(tab))
             throw new InvalidOperationException("The script changed before execution. Reload or save it before running again.");
     }
 
