@@ -28,7 +28,7 @@ public sealed class UserSettings
     public string FontFamily { get; set; } = "Lucida Console";
     public double FontSize { get; set; } = 9;
     public bool FixedWidthFontsOnly { get; set; }
-    public EditorTheme Theme { get; set; } = new();
+    public EditorTheme Theme { get; set; } = new() { Name = EditorTheme.SystemName };
     public List<EditorTheme> CustomThemes { get; set; } = [];
     public List<string> RecentFiles { get; set; } = [];
     public List<DebuggerSessionSettings> DebuggerSessions { get; set; } = [];

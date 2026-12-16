@@ -3,13 +3,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.Styling;
 
 namespace Iseberg;
 
 public static class DesktopTheme
 {
     private static readonly Dictionary<string, object> resources = [];
-    private static bool started;
+    private static WeakReference<Application>? subscribedApp;
+    public static bool IsDark { get; private set; }
     public static bool HighContrast { get; private set; }
     public static double TextScale { get; private set; } = 1;
     public static event Action? Changed;
@@ -27,38 +29,38 @@ public static class DesktopTheme
         resources["DesktopFontFamily"] = new FontFamily(hasMetrics && !string.IsNullOrWhiteSpace(metrics.MessageFont.FaceName)
             ? metrics.MessageFont.FaceName : "Segoe UI, Noto Sans, DejaVu Sans");
         resources["DesktopFontSize"] = fontSize;
-        void Brush(string name, int index, string fallback)
+        IsDark = !HighContrast && Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
+        void SetBrush(string name, int index, string light, string dark)
         {
-            var rgb = OperatingSystem.IsWindows() ? GetSysColor(index) : 0;
-            resources[name] = new SolidColorBrush(OperatingSystem.IsWindows()
-                ? Color.FromRgb((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16)) : Color.Parse(fallback));
+            if (HighContrast && OperatingSystem.IsWindows())
+            {
+                var rgb = GetSysColor(index);
+                resources[name] = new SolidColorBrush(Color.FromRgb((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16)));
+            }
+            else resources[name] = new SolidColorBrush(Color.Parse(IsDark ? dark : light));
         }
-        Brush("WindowBrush", 5, "#FFFFFF");
-        Brush("WindowTextBrush", 8, "#000000");
-        Brush("ControlBrush", 15, "#F0F0F0");
-        Brush("ControlTextBrush", 18, "#000000");
-        Brush("BorderBrush", 16, "#A0A0A0");
-        Brush("DisabledTextBrush", 17, "#808080");
-        Brush("SelectionBrush", 13, "#0078D7");
-        Brush("SelectionTextBrush", 14, "#FFFFFF");
-        resources["HoverBrush"] = HighContrast ? resources["SelectionBrush"]! : new SolidColorBrush(Color.Parse("#DCEAF8"));
-        resources["InputBrush"] = HighContrast ? resources["WindowBrush"]! : new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = [new GradientStop(Color.Parse("#F0F0F0"), 0), new GradientStop(Color.Parse("#E5E5E5"), 1)]
-        };
-        resources["DialogBrush"] = resources["WindowBrush"]!;
-        foreach (var (key, color) in new Dictionary<string, string>
-        {
-            ["OptionsFrameBrush"] = "#ACACAC", ["OptionsTreeBrush"] = "#828790",
-            ["OptionsGroupBrush"] = "#808080", ["OptionsInputBorderBrush"] = "#ABADB3",
-            ["OptionsButtonBorderBrush"] = "#707070", ["OptionsDisabledBorderBrush"] = "#ADB2B5"
-        })
-            resources[key] = HighContrast ? resources["BorderBrush"]! : new SolidColorBrush(Color.Parse(color));
-        resources["OptionsButtonBrush"] = HighContrast ? resources["ControlBrush"]! : new SolidColorBrush(Color.Parse("#DDDDDD"));
-        resources["RedChannelBrush"] = HighContrast ? resources["WindowBrush"]! : new SolidColorBrush(Color.Parse("#F08080"));
-        resources["GreenChannelBrush"] = HighContrast ? resources["WindowBrush"]! : new SolidColorBrush(Color.Parse("#80B080"));
-        resources["BlueChannelBrush"] = HighContrast ? resources["WindowBrush"]! : new SolidColorBrush(Color.Parse("#8080F0"));
+        SetBrush("WindowBrush", 5, "#FFFFFF", "#181E28");
+        SetBrush("WindowTextBrush", 8, "#182233", "#EDF1F7");
+        SetBrush("ControlBrush", 15, "#F3F5F8", "#222A36");
+        SetBrush("ControlTextBrush", 18, "#24334A", "#E1E8F2");
+        SetBrush("BorderBrush", 16, "#CCD4DE", "#435063");
+        SetBrush("DisabledTextBrush", 17, "#637186", "#A3B0C3");
+        SetBrush("SelectionBrush", 13, "#175FBF", "#2867BF");
+        SetBrush("SelectionTextBrush", 14, "#FFFFFF", "#FFFFFF");
+        SetBrush("HoverBrush", 13, "#E1EBF8", "#354359");
+        SetBrush("ActiveToolBrush", 13, "#DCEAFF", "#304E73");
+        SetBrush("AccentInkBrush", 18, "#155DB4", "#91C7FF");
+        SetBrush("RunInkBrush", 18, "#087346", "#6AE1B0");
+        SetBrush("ErrorInkBrush", 18, "#BD2F3E", "#FF929B");
+        SetBrush("InputBrush", 5, "#FFFFFF", "#181E28");
+        SetBrush("OptionsButtonBrush", 15, "#EDF1F6", "#303B4B");
+        resources["DialogBrush"] = resources["WindowBrush"];
+        foreach (var key in new[] { "OptionsFrameBrush", "OptionsTreeBrush", "OptionsGroupBrush",
+            "OptionsInputBorderBrush", "OptionsButtonBorderBrush", "OptionsDisabledBorderBrush" })
+            resources[key] = resources["BorderBrush"];
+        SetBrush("RedChannelBrush", 5, "#F08080", "#984251");
+        SetBrush("GreenChannelBrush", 5, "#80B080", "#366945");
+        SetBrush("BlueChannelBrush", 5, "#8080F0", "#414E9A");
         foreach (var key in new[] { "ThemeBackgroundBrush", "ThemeControlLowBrush", "ThemeControlMidBrush", "ThemeControlHighBrush", "ThemeControlVeryHighBrush" })
             resources[key] = resources["ControlBrush"]!;
         resources["ThemeForegroundBrush"] = resources["ControlTextBrush"]!;
@@ -90,12 +92,24 @@ public static class DesktopTheme
 
     public static void Start()
     {
-        if (started) return;
-        started = true;
+        var app = Application.Current;
+        if (subscribedApp is not null && subscribedApp.TryGetTarget(out var subscribed))
+        {
+            if (subscribed == app) return;
+            subscribed.ActualThemeVariantChanged -= ThemeChanged;
+            if (subscribed.PlatformSettings is { } previous) previous.ColorValuesChanged -= SystemColorsChanged;
+        }
         Refresh();
-        if (Application.Current?.PlatformSettings is { } platform)
-            platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(() => Refresh());
+        if (app is null) return;
+        subscribedApp = new(app);
+        app.ActualThemeVariantChanged += ThemeChanged;
+        if (app.PlatformSettings is { } platform) platform.ColorValuesChanged += SystemColorsChanged;
     }
+
+    private static void ThemeChanged(object? sender, EventArgs args) => Refresh();
+
+    private static void SystemColorsChanged(object? sender, Avalonia.Platform.PlatformColorValues args) =>
+        Dispatcher.UIThread.Post(() => Refresh());
 
     [StructLayout(LayoutKind.Sequential)]
     private struct HighContrastInfo { public uint Size; public uint Flags; public IntPtr Scheme; }

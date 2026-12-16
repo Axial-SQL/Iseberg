@@ -2,6 +2,7 @@ namespace Iseberg.Core;
 
 public sealed class EditorTheme
 {
+    public const string SystemName = "Follow system";
     public string Name { get; set; } = "Dark Console, Light Editor (default)";
     public Dictionary<string, string> Colors { get; set; } = DefaultColors();
 

@@ -59,6 +59,10 @@ No releases is a normal result; network/API failures are logged and shown non-mo
 
 ## Workbench and keyboard shortcuts
 
+The toolbar groups files and sessions, editing, execution and pane layout. Run (F5) becomes Continue when a debugger stops. Use F8 for the selection or current line. Stop (Ctrl+Break) ends an active operation. The selected pane layout is outlined. Hover over a file tab to distinguish paths with the same filename.
+
+The status bar shows the current session state, caret position, file encoding and zoom. If the script contains syntax errors, select the error count to move to the next error, including errors inside a folded block. The button wraps to the first error after the last one.
+
 The default view has a white script editor above the blue console, a Commands pane on the right, and the familiar menu, toolbar, file tabs, and status/zoom bar. The PowerShell session tab row appears when more than one session is open or a remote connection is active, so a single local session's script tabs sit directly beneath the toolbar.
 
 | Action | Shortcut |
@@ -84,6 +88,8 @@ The default view has a white script editor above the blue console, a Commands pa
 On macOS, Command is also accepted for the workbench shortcuts.
 
 ## Console and PowerShell tabs
+
+The console displays recent output. Each tab buffers at most 16,384 pending writes or 384,000 UTF-16 code units. If a pipeline outpaces the UI, the console keeps recent output and inserts a warning. The transcript also trims older text after 500,000 code units. Redirect output to a file when you need a complete record. Clear-Host clears any earlier backlog and resets inline styling.
 
 Console Up/Down retrieves command history; Shift+Enter inserts a newline. Enter leaves syntactically incomplete commands open for more input. Each PowerShell tab has an independent persistent runspace, so variables, functions, current directory, and loaded modules survive successive commands without leaking into another tab.
 
@@ -314,6 +320,12 @@ Unicode BOMs and existing line endings are preserved by default. Invalid BOM-les
 
 **Tools > Options** opens the two-tab, classic Windows-style dialog. **Colors and Fonts** provides script/console token and output-stream colors, RGB/hexadecimal editing, installed-font selection, a fixed-width font filter, point sizes, a live sample, and named themes. The default is Lucida Console at 9 points, with installed monospace fallbacks on other platforms. **General Settings** controls outlining, line numbers, duplicate-file warnings, save-before-run prompts, pane position, automatic IntelliSense and Enter selection, completion timeout, local/online help, the toolbar, built-in snippets, recovery interval, and recent-file count.
 
+### Choosing a theme
+
+New settings use **Follow system** with a dark console and a script editor that follows the desktop. Existing settings retain their saved colors. To opt in, select **Tools > Options > Colors and Fonts > Manage Themes > Follow system**, confirm and apply. The classic blue console, a fully light theme and a fully dark theme are also available. High contrast takes precedence. Saving a copy of the system theme captures its current colors.
+
+[Light appearance](images/iseberg.png) | [Dark appearance](images/iseberg-dark.png)
+
 ### Import and export themes
 
 **Manage Themes > Import / Export** transfers a versioned Iseberg JSON theme containing every editor/console/stream color and the font family/point size. Export writes the current Colors and Fonts draft. Import validates the entire file before changing the draft, confirms replacement of a same-named custom theme, and cannot replace built-in theme names. Malformed or unsupported files are reported, not converted into defaults. Imported changes reach the workbench/settings only after Apply or OK.
@@ -339,6 +351,6 @@ Recovery files are plaintext in `Iseberg/Recovery` under local application data;
 
 ### Accessibility and keyboard navigation
 
-Windows system colors, message-font metrics, and high-contrast changes are reflected in the interface; high contrast overrides custom editor colors without modifying saved themes. Controls expose accessible names and keyboard focus cues, and editors expose their text and read-only state through an automation value provider. Native screen-reader text-navigation parity has not been verified. UI labels for Options, menus, toolbar actions, and status are backed by English `.resx` resources, with English fallback for untranslated cultures.
+The interface follows the desktop theme and Windows message-font metrics. High contrast uses system colors and leaves saved editor colors intact. Controls expose accessible names and keyboard focus cues, and editors expose their text and read-only state through an automation value provider. Native screen-reader text-navigation parity has not been verified. UI labels for Options, menus, toolbar actions, and status are backed by English `.resx` resources, with English fallback for untranslated cultures.
 
 Use **Ctrl+Tab / Ctrl+Shift+Tab** to switch script tabs, **Ctrl+Tab** to switch Options pages, **F6 / Shift+F6** to cycle visible workbench panes, and **F10** to focus the menu when not paused in the debugger. Menus retain the last text-editing target for clipboard actions; editors also have context menus.

@@ -25,6 +25,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
     public bool IsRemote => RemoteRunspaceId is not null;
     public string Name => path is null ? UntitledName : path.Split('\\', '/')[^1];
     public string Title => Name + (IsRemote ? $" [{RemoteComputerName}]" : "") + (IsDirty ? "*" : "");
+    public string ToolTip => path is null ? Title : IsRemote ? $"[{RemoteComputerName}] {path}" : path;
     public bool IsDirty => detachedDraft || text != savedText || !encodingChoice.Matches(savedEncodingChoice);
     public ScriptEncoding EncodingChoice => encodingChoice;
     public ScriptEncoding SavedEncodingChoice => savedEncodingChoice;
@@ -39,7 +40,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
             text = value;
             Changed();
             Changed(nameof(IsDirty));
-            Changed(nameof(Title));
+            Changed(nameof(Title)); Changed(nameof(ToolTip));
         }
     }
 
@@ -54,7 +55,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
         Changed(nameof(EncodingChoice));
         Changed(nameof(EncodingName));
         Changed(nameof(IsDirty));
-        Changed(nameof(Title));
+        Changed(nameof(Title)); Changed(nameof(ToolTip));
     }
 
     public static Task<ScriptFile> OpenAsync(string filePath) => OpenAsync(filePath, null);
@@ -123,7 +124,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
         SavedVersion = version;
         Changed(nameof(Path));
         Changed(nameof(Name));
-        Changed(nameof(Title));
+        Changed(nameof(Title)); Changed(nameof(ToolTip));
         Changed(nameof(IsDirty));
         Changed(nameof(SavedVersion));
         Changed(nameof(SavedEncodingChoice));
@@ -198,7 +199,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
         SavedVersion = version;
         RemoteRunspaceId = runspaceId;
         RemoteComputerName = computerName;
-        Changed(nameof(Path)); Changed(nameof(Name)); Changed(nameof(Title)); Changed(nameof(IsDirty));
+        Changed(nameof(Path)); Changed(nameof(Name)); Changed(nameof(Title)); Changed(nameof(ToolTip)); Changed(nameof(IsDirty));
         Changed(nameof(IsRemote)); Changed(nameof(RemoteRunspaceId));
         Changed(nameof(SavedVersion));
         Changed(nameof(SavedEncodingChoice));
