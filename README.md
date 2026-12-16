@@ -1,8 +1,10 @@
-> **Disclaimer**
+> **A note of thanks**
 >
-> The original idea for Iseberg belongs to [Adam Driscoll](https://github.com/adamdriscoll). Thank you, Adam, for writing the [original implementation](https://github.com/adamdriscoll/iseberg) and sharing it with the community.
+> [Adam Driscoll](https://github.com/adamdriscoll) had the original idea for Iseberg and wrote [the first version](https://github.com/adamdriscoll/iseberg). Thank you, Adam, for sharing your work with the community and making this fork possible.
 >
-> This fork is a rewrite using **Astra 6.3**. I contributed **zero lines of code**. I'm just a user who wanted an improved version of Iseberg.
+> **About this fork**
+>
+> As an Iseberg user, I wanted a faster, more reliable editor. I described the improvements I had in mind, and **Astra 6.3** handled the rewrite. I didn't write a single line of code.
 
 # Iseberg
 
