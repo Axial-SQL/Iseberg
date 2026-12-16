@@ -18,6 +18,7 @@ public sealed class ScriptTab : ObservableModel
     private readonly List<(TextAnchor Anchor, BreakpointSpec Spec)> breakpointAnchors = [];
     public ScriptFile File { get; private set; }
     public TextDocument Document { get; }
+    internal ScriptViewState? ViewState { get; set; }
     public ScriptTab(ScriptFile file)
     {
         File = file;
@@ -30,6 +31,8 @@ public sealed class ScriptTab : ObservableModel
         };
         Document.TextChanged += (_, _) =>
         {
+            // Reloading or editing an inactive tab invalidates its selection and fold ranges.
+            ViewState = null;
             File.Text = Document.Text;
             breakpointAnchors.RemoveAll(entry => entry.Anchor.IsDeleted);
             File.Breakpoints.Clear();

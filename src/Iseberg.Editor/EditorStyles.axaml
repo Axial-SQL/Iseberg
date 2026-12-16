@@ -1,5 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:editor="using:Iseberg.Editor"
+        xmlns:edit="using:AvaloniaEdit"
         x:Class="Iseberg.Editor.EditorStyles">
   <Styles.Resources>
     <ResourceDictionary>
@@ -21,4 +23,15 @@
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Styles.Resources>
+
+  <!-- Reserve the full Fluent scrollbars beside the script, even before pointer hover. -->
+  <Style Selector="editor|PowerShellEditorControl edit|TextEditor /template/ ScrollViewer#PART_ScrollViewer">
+    <Setter Property="AllowAutoHide" Value="False" />
+    <Style Selector="^ /template/ ScrollBar:vertical /template/ Thumb">
+      <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="^ /template/ ScrollBar:horizontal /template/ Thumb">
+      <Setter Property="MinWidth" Value="32" />
+    </Style>
+  </Style>
 </Styles>
