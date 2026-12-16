@@ -145,6 +145,7 @@
           <Button Classes="tool" Tag="Maximized" Click="OnAction"><local:ToolbarIcon Kind="Maximized" /></Button>
           <Button Classes="tool" Tag="Commands" Click="OnAction"><local:ToolbarIcon Kind="Commands" /></Button>
           <Button Classes="tool" Tag="DebuggerPanes" Click="OnAction"><local:ToolbarIcon Kind="DebuggerPanes" /></Button>
+          <Button x:Name="FoldButton" Classes="tool" Tag="Fold" Click="OnAction"><local:ToolbarIcon Kind="Fold" /></Button>
         </StackPanel>
       </WrapPanel>
     </Border>

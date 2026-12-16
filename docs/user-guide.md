@@ -61,6 +61,8 @@ No releases is a normal result; network/API failures are logged and shown non-mo
 
 The toolbar groups files and sessions, editing, execution and pane layout. Run (F5) becomes Continue when a debugger stops. Use F8 for the selection or current line. Stop (Ctrl+Break) ends an active operation. The selected pane layout is outlined. Hover over a file tab to distinguish paths with the same filename.
 
+Use **Collapse / Expand All** immediately to the right of the debugger (bug) icon, or choose **View > Expand / Collapse Outlining**. The first click collapses all visible blocks in the active script. When all top-level blocks are collapsed, the next click expands everything, including nested blocks. The button is disabled when outlining is off or the script has no foldable blocks.
+
 The status bar shows the current session state, caret position, file encoding and zoom. If the script contains syntax errors, select the error count to move to the next error, including errors inside a folded block. The button wraps to the first error after the last one.
 
 The default view has a white script editor above the blue console, a Commands pane on the right, and the familiar menu, toolbar, file tabs, and status/zoom bar. The PowerShell session tab row appears when more than one session is open or a remote connection is active, so a single local session's script tabs sit directly beneath the toolbar.

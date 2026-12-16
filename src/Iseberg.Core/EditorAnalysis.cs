@@ -126,7 +126,8 @@ public static class EditorAnalysis
                 if (comment.StartsWith("<#") && comment.EndsWith("#>"))
                     folds.Add((extent.StartOffset, extent.EndOffset));
             }
-            else if (token.Kind == TokenKind.LCurly)
+            // Both { and @{ end with RCurly. Even an inline hashtable must consume its own }.
+            else if (token.Kind is TokenKind.LCurly or TokenKind.AtCurly)
                 stack.Push(token);
             else if (token.Kind == TokenKind.RCurly && stack.TryPop(out var open) &&
                      token.Extent.EndLineNumber > open.Extent.StartLineNumber)
