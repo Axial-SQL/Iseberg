@@ -19,8 +19,9 @@ public sealed class HostInputWindow : Window
         ShowInTaskbar = false;
         var body = new StackPanel { Margin = new(16), Spacing = 12 };
         body.Children.Add(new TextBlock { Text = request.Message, TextWrapping = TextWrapping.Wrap });
-        var input = new TextBox { Name = "HostInput", MinHeight = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch, PasswordChar = request.Secret ? '*' : '\0' };
+        var input = new TextBox { Name = "HostInput", IsUndoEnabled = !request.Secret, MinHeight = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch, PasswordChar = request.Secret ? '*' : '\0' };
         AutomationProperties.SetName(input, request.Message);
+        if (request.Secret) Closed += (_, _) => input.Text = "";
         var choices = new List<ToggleButton>();
         if (request.Choices.Count == 0) body.Children.Add(input);
         else

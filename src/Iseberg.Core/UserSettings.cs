@@ -87,18 +87,7 @@ public sealed class UserSettings
         }
     }
 
-    public async Task SaveAsync(string? path = null)
-    {
-        path ??= SettingsPath;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-    }
+    public Task SaveAsync(string? path = null) => PrivateFile.WriteSettingsAsync(path ?? SettingsPath, this);
 }
 
 public sealed class DebuggerSessionSettings

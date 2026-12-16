@@ -30,7 +30,7 @@ public sealed partial class WorkbenchControl
         {
             var file = await ReadFileAsync(session, path, remote: true);
             if (file is null) return;
-            if (windowClosed || closingInProgress) throw new InvalidOperationException("The workbench closed while reading the remote file.");
+            if (windowClosed || closingInProgress || !Workbench.Sessions.Contains(session) || file.RemoteRunspaceId != session.Engine.RunspaceId) throw new InvalidOperationException("The workbench closed while reading the remote file.");
             existing = session.Files.FirstOrDefault(tab => tab.File.RemoteRunspaceId == file.RemoteRunspaceId &&
                 string.Equals(tab.File.Path, file.Path, StringComparison.Ordinal));
             if (existing is null)

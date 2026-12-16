@@ -279,8 +279,15 @@ public sealed partial class WorkbenchControl
             ?? throw new ArgumentException("The document belongs to another workbench.", nameof(document));
     }
 
-    private Task SaveSettingsAsync() => hostingOptions.EnablePersistence
-        ? settings.SaveAsync(settingsFilePath) : Task.CompletedTask;
+    private readonly SemaphoreSlim settingsSaveGate = new(1, 1);
+
+    private async Task SaveSettingsAsync(UserSettings? candidate = null)
+    {
+        if (!hostingOptions.EnablePersistence) return;
+        await settingsSaveGate.WaitAsync();
+        try { await (candidate ?? settings).SaveAsync(settingsFilePath); }
+        finally { settingsSaveGate.Release(); }
+    }
 
     private void RemoveRecovery(Guid id)
     {

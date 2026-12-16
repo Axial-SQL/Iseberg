@@ -10,7 +10,13 @@ public sealed class ScriptRecovery(string? directory = null)
     private readonly string directory = directory ?? System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Iseberg", "Recovery");
     private readonly int ownerProcessId = Environment.ProcessId;
-    private readonly DateTime ownerStartedUtc = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+    private readonly DateTime ownerStartedUtc = CurrentStartTime();
+
+    private static DateTime CurrentStartTime()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.StartTime.ToUniversalTime();
+    }
 
     public async Task SaveAsync(Guid id, ScriptFile file, string? sessionName = null)
     {
@@ -21,32 +27,38 @@ public sealed class ScriptRecovery(string? directory = null)
             Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        var path = SnapshotPath(id);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var stream = new FileStream(temporary, options))
-                await JsonSerializer.SerializeAsync(stream, new RecoveredScript(id, file.Name, file.Path, file.Text,
-                    ownerProcessId, ownerStartedUtc, file.EncodingChoice, sessionName));
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally { File.Delete(temporary); }
+        await PrivateFile.WriteJsonAsync(SnapshotPath(id), new RecoveredScript(id, file.Name, file.Path, file.Text,
+            ownerProcessId, ownerStartedUtc, file.EncodingChoice, sessionName));
     }
 
-    public async Task<IReadOnlyList<RecoveredScript>> ReadAsync()
+    public Task<IReadOnlyList<RecoveredScript>> ReadAsync() => ReadAsync(null);
+
+    /// <summary>Report unreadable records individually and leave them on disk. Without a handler the first error propagates.</summary>
+    public async Task<IReadOnlyList<RecoveredScript>> ReadAsync(Action<string, Exception>? onError)
     {
         if (!Directory.Exists(directory)) return [];
         var scripts = new List<RecoveredScript>();
         foreach (var path in Directory.EnumerateFiles(directory, "*.json").Order())
         {
-            var script = JsonSerializer.Deserialize<RecoveredScript>(await File.ReadAllTextAsync(path))
-                ?? throw new InvalidDataException($"Empty recovery file: {path}");
-            if (script.Id == Guid.Empty || string.IsNullOrWhiteSpace(script.Name) || script.Text is null)
-                throw new InvalidDataException($"Invalid recovery file: {path}");
-            if (script.Encoding is not null) _ = script.Encoding.CreateEncoding();
-            if (!OwnerIsRunning(script)) scripts.Add(script);
+            try
+            {
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                    4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var script = await JsonSerializer.DeserializeAsync<RecoveredScript>(stream)
+                    ?? throw new InvalidDataException($"Empty recovery file: {path}");
+                // Never let a misplaced record authorize removal of a different draft.
+                if (script.Id == Guid.Empty || !string.Equals(Path.GetFileName(path), script.Id.ToString("N") + ".json",
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
+                    string.IsNullOrWhiteSpace(script.Name) || script.Text is null)
+                    throw new InvalidDataException($"Invalid recovery file: {path}");
+                if (script.Encoding is not null) _ = script.Encoding.CreateEncoding();
+                if (!OwnerIsRunning(script)) scripts.Add(script);
+            }
+            catch (Exception error) when (onError is not null && error is IOException or InvalidDataException or
+                UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                onError(path, error);
+            }
         }
         return scripts;
     }

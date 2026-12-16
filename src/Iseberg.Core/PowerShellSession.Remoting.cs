@@ -28,13 +28,19 @@ public sealed partial class PowerShellSession
         {
             EnsureReady();
             if (IsRunspacePushed) throw new InvalidOperationException("Exit the current remote session before connecting.");
-            lock (sync) stopRequested = false;
+            BeginOperation();
             SetState(SessionState.Running);
             remote = RunspaceFactory.CreateRunspace(connection, host, TypeTable.LoadDefaultTypeFiles());
-            lock (sync) connectingRunspace = remote;
+            lock (sync)
+            {
+                if (stopRequested || disposing) throw new OperationCanceledException("Connection stopped.");
+                connectingRunspace = remote;
+            }
             using var registration = cancellationToken.Register(remote.CloseAsync);
             await Task.Run(remote.Open, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            lock (sync)
+                if (stopRequested || disposing) throw new OperationCanceledException("Connection stopped.");
             PushRunspace(remote, true);
             remote = null;
             await Task.Run(RefreshPrompt);
@@ -42,9 +48,12 @@ public sealed partial class PowerShellSession
         finally
         {
             lock (sync) connectingRunspace = null;
-            remote?.Dispose();
-            if (!disposed && State != SessionState.Starting) SetState(SessionState.Ready);
-            gate.Release();
+            try { remote?.Dispose(); }
+            finally
+            {
+                try { if (!disposing && State == SessionState.Running) SetState(SessionState.Ready); }
+                finally { gate.Release(); }
+            }
         }
     }
 
@@ -56,7 +65,7 @@ public sealed partial class PowerShellSession
         {
             EnsureReady();
             if (!IsRunspacePushed) throw new InvalidOperationException("No interactive session is active.");
-            lock (sync) stopRequested = false;
+            BeginOperation();
             started = true;
             SetState(SessionState.Running);
             PopRunspace();
@@ -64,8 +73,8 @@ public sealed partial class PowerShellSession
         }
         finally
         {
-            if (started && !disposed) SetState(SessionState.Ready);
-            gate.Release();
+            try { if (started && !disposing) SetState(SessionState.Ready); }
+            finally { gate.Release(); }
         }
     }
 
@@ -142,17 +151,20 @@ public sealed partial class PowerShellSession
         await gate.WaitAsync();
         try
         {
-            if (disposed || pushedRunspace != remote) return;
+            if (disposing || pushedRunspace != remote) return;
             SetState(SessionState.Running);
             PopRunspace();
             await Task.Run(RefreshPrompt);
-            SetState(SessionState.Ready);
         }
         catch (Exception exception) when (exception is RuntimeException or InvalidOperationException)
         {
             Output?.Invoke(new($"Could not restore the local session: {exception.Message}{Environment.NewLine}", OutputKind.Error));
         }
-        finally { gate.Release(); }
+        finally
+        {
+            try { if (!disposing && State == SessionState.Running && !IsRunspacePushed) SetState(SessionState.Ready); }
+            finally { gate.Release(); }
+        }
     }
 
     private static bool IsExitSessionCommand(string script)

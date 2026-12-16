@@ -104,7 +104,7 @@ public sealed class CommandForm
         return new(string.Join(" ", parts), missing, invalid, invalidChoices);
     }
 
-    private static string Quote(string text) => "'" + text.Replace("'", "''") + "'";
+    private static string Quote(string text) => "'" + CodeGeneration.EscapeSingleQuotedStringContent(text) + "'";
 
     internal static CommandFormDescription Describe(CommandInfo command)
     {

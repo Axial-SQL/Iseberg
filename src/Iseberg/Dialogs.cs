@@ -19,8 +19,9 @@ public static class Dialogs
 
     public static async Task<string?> AskAsync(Window owner, string title, string message, string initial = "", bool secret = false)
     {
-        var input = new TextBox { Text = initial, PasswordChar = secret ? '*' : '\0', MinWidth = 330 };
+        var input = new TextBox { Text = initial, IsUndoEnabled = !secret, PasswordChar = secret ? '*' : '\0', MinWidth = 330 };
         var window = Create(title, 460);
+        if (secret) window.Closed += (_, _) => input.Text = "";
         var panel = Body(message);
         panel.Children.Add(input);
         var buttons = Buttons();

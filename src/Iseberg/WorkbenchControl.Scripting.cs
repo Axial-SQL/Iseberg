@@ -242,11 +242,12 @@ public sealed partial class WorkbenchControl
             file.Check();
             if (file.Model.File.IsDirty && !force) throw new InvalidOperationException("Save the file or use Remove(file, true) to discard edits.");
             if (tab.Model.Engine.State is SessionState.Debugging or SessionState.NestedPrompt ||
-                file.Model.LineBreakpoints.Count > 0 || tab.Owner.autoSaving ||
+                file.Model.LineBreakpoints.Count > 0 || tab.Owner.autoSaving || tab.Owner.fileOperations.Contains(file.Model) ||
                 file.Model.File.Path is not null && tab.Model.Engine.State == SessionState.Running)
                 throw new PSNotSupportedException("Close this file through the UI after stopping execution; breakpoint/recovery work is pending.");
             // Never acquire the executing runspace's gate to close a file from inside its script.
             tab.Owner.RemoveRecovery(file.Model.RecoveryId);
+            tab.Owner.notifiedFileVersions.Remove(file.Model.RecoveryId);
             tab.Model.Files.Remove(file.Model);
             tab.Forget(file.Model);
             if (tab.Model.SelectedFile == file.Model) tab.Model.SelectedFile = tab.Model.Files.LastOrDefault();
@@ -292,8 +293,13 @@ public sealed partial class WorkbenchControl
                 CanEdit();
                 if (Tab.Model.Files.Any(other => other != Model && !other.File.IsRemote && SameScript(other.File.Path, fullPath)))
                     throw new InvalidOperationException("The destination is already open in this PowerShell tab.");
-                if (encoding is not null) Model.File.SetEncoding(new(encoding.CodePage, encoding.GetPreamble().Length > 0));
-                return Model.File.SaveAsync(fullPath);
+                return Tab.Owner.WithFileOperationAsync(Model, async () =>
+                {
+                    if (encoding is not null) Model.File.SetEncoding(new(encoding.CodePage, encoding.GetPreamble().Length > 0));
+                    await Model.File.SaveAsync(fullPath);
+                    await Tab.Owner.UpdateRecoveryAfterSaveAsync(Tab.Model, Model);
+                    return true;
+                });
             }).GetAwaiter().GetResult();
         }
     }

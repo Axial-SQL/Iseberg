@@ -45,8 +45,8 @@ public sealed partial class WorkbenchControl
             {
                 var updated = settings.Copy();
                 updated.CheckForUpdates = false;
+                await SaveSettingsAsync(updated);
                 settings = updated;
-                await SaveSettingsAsync();
             }
             else if (choice == download && !await Launcher.LaunchUriAsync(update.DownloadUri))
                 throw new InvalidOperationException(UiText.Get("UpdateDownloadFailed"));
