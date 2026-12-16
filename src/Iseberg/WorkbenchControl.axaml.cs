@@ -408,7 +408,12 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     {
         var next = Workbench.SelectedSession?.SelectedFile;
         if (next == displayedFile) return;
-        if (displayedFile is not null) displayedFile.File.CaretOffset = ScriptEditor.CaretOffset;
+        if (displayedFile is not null)
+        {
+            displayedFile.File.CaretOffset = ScriptEditorControl.CaretOffset;
+            if (ScriptEditor.Document == displayedFile.Document)
+                displayedFile.ViewState = ScriptViewState.Capture(ScriptEditor.TextArea, folding);
+        }
         displayedFile = next;
         Completion?.Close();
         if (folding is not null) FoldingManager.Uninstall(folding);
@@ -416,6 +421,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         ScriptEditorControl.Document = next?.Document ?? new TextDocument();
         if (ScriptEditor.Document is not null) folding = FoldingManager.Install(ScriptEditor.TextArea);
         ScriptEditorControl.CaretOffset = Math.Min(next?.File.CaretOffset ?? 0, ScriptEditorControl.Document.TextLength);
+        if (next is not null && ScriptEditor.Document == next.Document)
+            next.ViewState?.Restore(ScriptEditor.TextArea, settings.ShowOutlining ? folding : null);
         AnalyzeScript();
         RefreshCaret();
         RefreshState();
@@ -451,8 +458,10 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             ? scriptAnalysis.Parsed : null;
         ScriptEditor.TextArea.TextView.Redraw();
         breakpointMargin.InvalidateVisual();
-        folding?.UpdateFoldings(settings.ShowOutlining && colorizer.Analysis is { } parsed
-            ? parsed.Folds.Select(f => new NewFolding(f.Start, f.End)) : [], -1);
+        // Keep collapsed regions in place until the parser can reconcile their ranges.
+        if (!settings.ShowOutlining || result.State != EditorAnalysisState.Pending)
+            folding?.UpdateFoldings(settings.ShowOutlining && colorizer.Analysis is { } parsed
+                ? parsed.Folds.Select(f => new NewFolding(f.Start, f.End)) : [], -1);
         DiagnosticButton.IsVisible = Diagnostics.IsVisible = !result.Diagnostics.IsEmpty;
         var count = result.Diagnostics.Length;
         DiagnosticCount.Text = count == 1 ? UiText.Get("SingleError") : string.Format(UiText.Get("ErrorCount"), count);

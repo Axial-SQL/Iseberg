@@ -39,6 +39,27 @@ public sealed class EditingFeatureTests
         }
     }
 
+    [Fact]
+    public void OutliningIncludesCompleteBlockCommentsInDocumentOrderAlongsideCode()
+    {
+        const string header = "<# service creation\r\n.SYNOPSIS\r\nDeploy a service\r\n#>";
+        const string comment = "<# disabled code\nif ($true) {\n#>";
+        const string body = "{\n    " + comment + " Get-Date\n}";
+        const string text = header + "\r\nfunction Test " + body;
+        var analysis = EditorAnalysis.Analyze(text);
+        Assert.Empty(analysis.Errors);
+        Assert.Equal(new[] { header, body, comment }, analysis.Folds.Select(f => text[f.Start..f.End]));
+    }
+
+    [Theory]
+    [InlineData("<# one line #>")]
+    [InlineData("# <# line comment\n# still a line comment #>")]
+    [InlineData("'<# not a\ncomment #>'")]
+    [InlineData("@'\n<#\nliteral text\n#>\n'@")]
+    [InlineData("<# unfinished\nGet-Date")]
+    public void OutliningIgnoresSingleLineUnfinishedAndLiteralCommentMarkers(string text) =>
+        Assert.Empty(EditorAnalysis.Analyze(text).Folds);
+
     [Theory]
     [InlineData("$", CompletionResultType.Variable)]
     [InlineData("Get-", CompletionResultType.Command)]

@@ -118,7 +118,15 @@ public static class EditorAnalysis
         var folds = new List<(int Start, int End)>();
         foreach (var token in tokens)
         {
-            if (token.Kind == TokenKind.LCurly)
+            if (token.Kind == TokenKind.Comment && token.Extent.EndLineNumber > token.Extent.StartLineNumber)
+            {
+                // The parser also returns a comment token for an unfinished block through EOF.
+                var extent = token.Extent;
+                var comment = text.AsSpan(extent.StartOffset..extent.EndOffset);
+                if (comment.StartsWith("<#") && comment.EndsWith("#>"))
+                    folds.Add((extent.StartOffset, extent.EndOffset));
+            }
+            else if (token.Kind == TokenKind.LCurly)
                 stack.Push(token);
             else if (token.Kind == TokenKind.RCurly && stack.TryPop(out var open) &&
                      token.Extent.EndLineNumber > open.Extent.StartLineNumber)

@@ -11,6 +11,8 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Editing;
+using AvaloniaEdit.Folding;
 using Iseberg.Core;
 using Xunit;
 
@@ -984,6 +986,136 @@ public sealed class DesktopTests
         Assert.Equal("", file.Text);
         Assert.False(file.IsDirty);
         Assert.Equal("Get-Date", second.File.Text);
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchingScriptTabsRestoresViewportSelectionAndCollapsedComments()
+    {
+        var window = new MainWindow([], initializeOnOpen: false);
+        var session = new SessionModel("PowerShell 1");
+        var script = "<# service creation\nGet-Date\n#>\n" + string.Join('\n', Enumerable.Repeat("# " + new string('x', 200), 1500));
+        var first = new ScriptTab(new ScriptFile("deploy.ps1") { Text = script });
+        var second = new ScriptTab(new ScriptFile("short.ps1") { Text = "Get-Date" });
+        try
+        {
+            session.Files.Add(first);
+            session.Files.Add(second);
+            session.SelectedFile = first;
+            window.Workbench.Sessions.Add(session);
+            window.Workbench.SelectedSession = session;
+            Layout(window);
+            var tabs = window.FindControl<TabStrip>("FileTabs")!;
+            var editor = window.FindEditor("ScriptEditor")!;
+            var area = editor.TextArea;
+            var view = area.TextView;
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.False(scroll.AllowAutoHide);
+            FoldingSection Comment() => Assert.Single(Assert.IsAssignableFrom<FoldingManager>(
+                view.GetService(typeof(FoldingManager))).AllFoldings);
+
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            Comment().IsFolded = true;
+            Layout(window);
+            var start = first.Document.GetLineByNumber(1200).Offset + 25;
+            area.Selection = Selection.Create(area, start + 6, start);
+            editor.CaretOffset = start;
+            scroll.Offset = new Vector(100, view.GetVisualTopByDocumentLine(1195) + 3);
+            Layout(window);
+            var offset = view.ScrollOffset;
+            Assert.True(offset.X > 0 && offset.Y > 0);
+            Assert.Equal("xxxxxx", editor.SelectedText);
+
+            tabs.SelectedItem = second;
+            Layout(window);
+            Assert.Equal(default, view.ScrollOffset);
+            Assert.Empty(editor.SelectedText);
+            editor.Select(4, 4);
+            tabs.SelectedItem = first;
+            Layout(window);
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            Layout(window);
+            Assert.Equal(offset, view.ScrollOffset);
+            Assert.Equal(offset, scroll.Offset);
+            Assert.Equal(start, editor.CaretOffset);
+            Assert.Equal("xxxxxx", editor.SelectedText);
+            Assert.Equal(start + 6, first.Document.GetOffset(area.Selection.StartPosition.Location));
+            Assert.True(Comment().IsFolded);
+            first.Document.Insert(first.Document.TextLength, "\nGet-Date");
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            Assert.True(Comment().IsFolded);
+
+            // Scrolling without moving the caret must survive rapid switches, too.
+            scroll.Offset = new Vector(0, view.GetVisualTopByDocumentLine(400));
+            Layout(window);
+            offset = view.ScrollOffset;
+            tabs.SelectedItem = second;
+            Assert.Equal("Date", editor.SelectedText);
+            tabs.SelectedItem = first;
+            Layout(window);
+            Assert.Equal(offset, view.ScrollOffset);
+            Assert.Equal(start, editor.CaretOffset);
+
+            tabs.SelectedItem = second;
+            first.Document.Text = "1";
+            tabs.SelectedItem = first;
+            Layout(window);
+            Assert.Equal(1, editor.CaretOffset);
+            Assert.Empty(editor.SelectedText);
+            Assert.Equal(default, view.ScrollOffset);
+        }
+        finally
+        {
+            await session.Engine.DisposeAsync();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task CtrlTabRestoresTheSameWrappedLineWithoutMovingTheCaret()
+    {
+        var window = new MainWindow([], initializeOnOpen: false, preferences: new() { WordWrap = true });
+        var session = new SessionModel("PowerShell 1");
+        var script = string.Join('\n', Enumerable.Repeat("# " + new string('x', 500), 500));
+        var first = new ScriptTab(new ScriptFile("wrapped.ps1") { Text = script });
+        var second = new ScriptTab(new ScriptFile("short.ps1"));
+        try
+        {
+            session.Files.Add(first);
+            session.Files.Add(second);
+            session.SelectedFile = first;
+            window.Workbench.Sessions.Add(session);
+            window.Workbench.SelectedSession = session;
+            Layout(window);
+            var editor = window.FindEditor("ScriptEditor")!;
+            var view = editor.TextArea.TextView;
+            editor.TextArea.Focus();
+            editor.ScrollToLine(300);
+            Layout(window);
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            scroll.Offset = new Vector(0, view.GetVisualTopByDocumentLine(300) + 2 * view.DefaultLineHeight);
+            Layout(window);
+            var top = view.GetDocumentLineByVisualTop(view.VerticalOffset);
+            var clipped = view.VerticalOffset - view.GetVisualTopByDocumentLine(top.LineNumber);
+            Assert.Equal(300, top.LineNumber);
+            Assert.True(clipped > view.DefaultLineHeight);
+
+            void Switch() => editor.TextArea.RaiseEvent(new KeyEventArgs
+                { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = KeyModifiers.Control });
+            Switch();
+            Layout(window);
+            Assert.Same(second.Document, editor.Document);
+            Switch();
+            Layout(window);
+            Assert.Same(first.Document, editor.Document);
+            Assert.Equal(0, editor.CaretOffset);
+            Assert.Same(top, view.GetDocumentLineByVisualTop(view.VerticalOffset));
+            Assert.Equal(clipped, view.VerticalOffset - view.GetVisualTopByDocumentLine(top.LineNumber), 3);
+        }
+        finally
+        {
+            await session.Engine.DisposeAsync();
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
