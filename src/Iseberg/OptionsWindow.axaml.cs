@@ -97,7 +97,7 @@ public sealed partial class OptionsWindow : Window
             if (!updating && colorKey is not null)
             {
                 colorValid = true;
-                DisplayColor(Color.Parse(draft.Theme.Colors[colorKey]));
+                DisplayColor(Color.Parse(WorkbenchPalettes.Resolve(draft.Theme).Colors[colorKey]));
                 UpdateDraft();
             }
         };
@@ -182,7 +182,7 @@ public sealed partial class OptionsWindow : Window
         PopulateFonts();
         updating = false;
         RefreshSample();
-        if (colorKey is not null) DisplayColor(Color.Parse(draft.Theme.Colors[colorKey]));
+        if (colorKey is not null) DisplayColor(Color.Parse(WorkbenchPalettes.Resolve(draft.Theme).Colors[colorKey]));
         UpdateDraft();
     }
 
@@ -244,7 +244,7 @@ public sealed partial class OptionsWindow : Window
         colorKey = (ColorTree.SelectedItem as TreeViewItem)?.Tag as string;
         ColorControls.IsEnabled = colorKey is not null;
         colorValid = true;
-        if (colorKey is not null) DisplayColor(Color.Parse(draft.Theme.Colors[colorKey]));
+        if (colorKey is not null) DisplayColor(Color.Parse(WorkbenchPalettes.Resolve(draft.Theme).Colors[colorKey]));
         else ColorSwatch.Color = null;
         UpdateDraft();
     }
@@ -278,8 +278,10 @@ public sealed partial class OptionsWindow : Window
         if (colorKey is null) return;
         colorValid = true;
         var value = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-        if (draft.Theme.Colors[colorKey] != value)
+        var palette = WorkbenchPalettes.Resolve(draft.Theme);
+        if (palette.Colors[colorKey] != value)
         {
+            draft.Theme = palette;
             draft.Theme.Colors[colorKey] = value;
             draft.Theme.Name = UiText.Get("CustomTheme");
         }
@@ -292,14 +294,15 @@ public sealed partial class OptionsWindow : Window
         if (SampleEditor is null) return;
         Width = 534 * DesktopTheme.TextScale;
         Height = 562 * DesktopTheme.TextScale;
-        ThemeName.Text = draft.Theme.Name;
+        var palette = WorkbenchPalettes.Resolve(draft.Theme);
+        ThemeName.Text = palette.Name;
         SampleEditor.FontFamily = new FontFamily(draft.FontFamily + ", Consolas, DejaVu Sans Mono, monospace");
         SampleEditor.FontSize = draft.FontSize * 4 / 3;
         var pane = colorKey?.StartsWith("Console.") == true || colorKey?.StartsWith("Stream.") == true ? "Console" : "Script";
-        SampleEditor.Background = DesktopTheme.HighContrast ? DesktopTheme.Brush("WindowBrush") : new SolidColorBrush(Color.Parse(draft.Theme.Colors[pane + ".Background"]));
-        SampleEditor.Foreground = DesktopTheme.HighContrast ? DesktopTheme.Brush("WindowTextBrush") : new SolidColorBrush(Color.Parse(draft.Theme.Colors[pane + ".Foreground"]));
+        SampleEditor.Background = DesktopTheme.HighContrast ? DesktopTheme.Brush("WindowBrush") : new SolidColorBrush(Color.Parse(palette.Colors[pane + ".Background"]));
+        SampleEditor.Foreground = DesktopTheme.HighContrast ? DesktopTheme.Brush("WindowTextBrush") : new SolidColorBrush(Color.Parse(palette.Colors[pane + ".Foreground"]));
         sampleColorizer.Pane = pane;
-        sampleColorizer.Theme = draft.Theme;
+        sampleColorizer.Theme = palette;
         SampleEditor.TextArea.TextView.Redraw();
         ColorSwatch.InvalidateVisual();
     }
@@ -351,27 +354,23 @@ public sealed partial class OptionsWindow : Window
 
     private async Task ManageThemesAsync()
     {
-        var themes = new List<EditorTheme> { new() { Name = UiText.Get("DefaultTheme") } };
-        var light = new EditorTheme { Name = UiText.Get("LightTheme") };
-        foreach (var (key, value) in light.Colors.ToArray())
+        var themes = new List<EditorTheme>
         {
-            if (key.StartsWith("Console.")) light.Colors[key] = light.Colors.GetValueOrDefault(key.Replace("Console.", "Script."), value);
-        }
-        light.Colors["Console.TextBackground"] = "#FFFFFF";
-        light.Colors["Stream.Warning"] = light.Colors["Stream.Verbose"] = light.Colors["Stream.Debug"] = "#806000";
-        themes.Add(light);
-        var dark = new EditorTheme { Name = UiText.Get("DarkTheme") };
-        foreach (var (key, value) in dark.Colors.ToArray())
-            if (key.StartsWith("Script.")) dark.Colors[key] = dark.Colors.GetValueOrDefault(key.Replace("Script.", "Console."), value);
-        themes.Add(dark);
+            new() { Name = EditorTheme.SystemName },
+            new() { Name = UiText.Get("DefaultTheme") },
+            WorkbenchPalettes.Create(UiText.Get("LightTheme"), dark: false, darkConsole: false),
+            WorkbenchPalettes.Create(UiText.Get("DarkTheme"), dark: true, darkConsole: true)
+        };
+        var builtInCount = themes.Count;
         themes.AddRange(draft.CustomThemes);
         var manager = new Window
         {
             Title = UiText.Get("ManageThemes"), Width = 540, Height = 300, CanResize = false,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Icon = AppIcon.Create()
         };
+        DesktopTheme.ApplyWindow(manager);
         manager.Classes.Add("options");
-        var list = new ListBox { ItemsSource = themes.Select(t => t.Name).ToArray(), SelectedIndex = 0, Margin = new Thickness(10) };
+        var list = new ListBox { ItemsSource = themes.Select(t => t.Name).ToArray(), SelectedIndex = Math.Max(0, themes.FindIndex(t => t.Name == draft.Theme.Name)), Margin = new Thickness(10) };
         var panel = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         panel.Children.Add(list);
         var buttons = new WrapPanel { Margin = new Thickness(10), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
@@ -394,7 +393,7 @@ public sealed partial class OptionsWindow : Window
                             if (files.Count == 0) return;
                             var imported = await ThemeFile.LoadAsync(files[0].TryGetLocalPath() ??
                                 throw new IOException("Only local theme files are supported."));
-                            if (themes.Take(3).Any(theme => theme.Name == imported.Theme.Name))
+                            if (themes.Take(builtInCount).Any(theme => theme.Name == imported.Theme.Name))
                                 throw new InvalidDataException(UiText.Get("ThemeBuiltinName"));
                             if (draft.CustomThemes.Any(theme => theme.Name == imported.Theme.Name) &&
                                 await Dialogs.ChooseAsync(manager, UiText.Get("ManageThemes"), UiText.Get("ThemeOverwrite"),
@@ -414,7 +413,11 @@ public sealed partial class OptionsWindow : Window
                                 ShowOverwritePrompt = true, FileTypeChoices = [type]
                             });
                             if (file is null) return;
-                            await ThemeFile.FromSettings(draft).SaveAsync(file.TryGetLocalPath() ??
+                            var export = ThemeFile.FromSettings(draft);
+                            export.Theme = WorkbenchPalettes.Resolve(export.Theme);
+                            if (themes.Take(builtInCount).Any(t => t.Name == export.Theme.Name))
+                                export.Theme.Name += " (copy)";
+                            await export.SaveAsync(file.TryGetLocalPath() ??
                                 throw new IOException("Only local theme files are supported."));
                         }
                     }
@@ -430,12 +433,12 @@ public sealed partial class OptionsWindow : Window
                 {
                     var name = await Dialogs.AskAsync(manager, UiText.Get("ManageThemes"), UiText.Get("ThemeName"));
                     if (name is null) return;
-                    if (string.IsNullOrWhiteSpace(name) || themes.Take(3).Any(t => t.Name == name.Trim()))
+                    if (string.IsNullOrWhiteSpace(name) || themes.Take(builtInCount).Any(t => t.Name == name.Trim()))
                     {
                         await Dialogs.ChooseAsync(manager, UiText.Get("ManageThemes"), "Enter a non-empty name other than a built-in theme.", UiText.Get("OK"));
                         return;
                     }
-                    var saved = draft.Theme.Copy(); saved.Name = name.Trim();
+                    var saved = WorkbenchPalettes.Resolve(draft.Theme).Copy(); saved.Name = name.Trim();
                     draft.CustomThemes.RemoveAll(t => t.Name == saved.Name);
                     draft.CustomThemes.Add(saved);
                     manager.Close();
@@ -445,7 +448,7 @@ public sealed partial class OptionsWindow : Window
                 {
                     var selected = themes[list.SelectedIndex];
                     if (key == "OK") { draft.Theme = selected.Copy(); manager.Close(); }
-                    else if (list.SelectedIndex >= 3)
+                    else if (list.SelectedIndex >= builtInCount)
                     {
                         draft.CustomThemes.RemoveAll(t => t.Name == selected.Name);
                         themes.RemoveAt(list.SelectedIndex);

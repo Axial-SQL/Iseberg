@@ -11,15 +11,42 @@
       <Setter Property="Foreground" Value="{DynamicResource ControlTextBrush}" />
     </Style>
     <Style Selector="Button.tool">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="Height" Value="28" />
+      <Setter Property="MinWidth" Value="30" />
+      <Setter Property="MinHeight" Value="30" />
       <Setter Property="Padding" Value="4" />
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource ControlTextBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" />
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^.caption">
+        <Setter Property="Padding" Value="7,3" />
+      </Style>
+      <Style Selector="^.active">
+        <Setter Property="Background" Value="{DynamicResource ActiveToolBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+      </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentInkBrush}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Opacity" Value="0.42" />
+      </Style>
     </Style>
-    <Style Selector="Button.tool:pointerover">
-      <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    <Style Selector="Button.tool:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource ControlTextBrush}" />
     </Style>
     <Style Selector="Button.close">
       <Setter Property="Padding" Value="3,0" />

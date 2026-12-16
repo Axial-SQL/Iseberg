@@ -37,6 +37,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     private readonly BreakpointMargin breakpointMargin;
     private FoldingManager? folding;
     private readonly WorkbenchAnalysisProvider scriptAnalysis = new();
+    private readonly Dictionary<string, Button> tools = [];
+    private bool editRefreshQueued;
     private AccessibleTextEditor ScriptEditor => ScriptEditorControl.TextEditor;
     private UserSettings settings = new();
     private SessionModel? displayedSession;
@@ -148,8 +150,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         ScriptEditor.Options.HighlightCurrentLine = true;
         ScriptEditor.TextArea.TextView.LineTransformers.Add(colorizer);
         ScriptEditor.TextArea.TextView.BackgroundRenderers.Add(new ScriptAdornments(
-            () => displayedFile, () => CurrentFileDebugLocation(), () => settings.Theme));
-        breakpointMargin = new(() => displayedFile, () => CurrentFileDebugLocation(), () => settings.Theme)
+            () => displayedFile, () => CurrentFileDebugLocation(), () => colorizer.Theme));
+        breakpointMargin = new(() => displayedFile, () => CurrentFileDebugLocation(), () => colorizer.Theme)
         {
             Name = "BreakpointGutter",
             Cursor = new Cursor(StandardCursorType.Hand),
@@ -163,7 +165,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 await GuardAsync(() => ToggleLineBreakpointAsync(session, file, line));
         };
         ScriptEditor.TextArea.LeftMargins.Insert(0, breakpointMargin);
-        ConsoleEditor.TextArea.TextView.LineTransformers.Add(new ConsoleColorizer(() => displayedSession, () => settings.Theme));
+        ConsoleEditor.TextArea.TextView.LineTransformers.Add(new ConsoleColorizer(() => displayedSession, () => colorizer.Theme));
         ConsoleEditor.Options.AllowScrollBelowDocument = false;
         ConsoleEditor.Options.CutCopyWholeLine = false;
         ConsoleEditor.Options.ConvertTabsToSpaces = true;
@@ -211,6 +213,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             if (automaticCompletionEditor is { IsKeyboardFocusWithin: true } editor)
                 await GuardAsync(() => CompleteAfterTypingAsync(editor));
         };
+        AddHandler(TextBox.TextChangedEvent, (_, _) => ScheduleEditRefresh(), RoutingStrategies.Bubble);
         ScriptEditor.TextArea.SelectionChanged += (_, _) => { if (!windowClosed) UpdateMenuState(); };
         ConsoleEditor.TextArea.SelectionChanged += (_, _) => { if (!windowClosed) UpdateMenuState(); };
         ScriptEditor.TextChanged += (_, _) =>
@@ -218,10 +221,10 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             if (windowClosed) return;
             RefreshCaret();
         };
-        ScriptEditor.TextArea.Caret.PositionChanged += (_, _) => { completionTimer.Stop(); RefreshCaret(); };
+        ScriptEditor.TextArea.Caret.PositionChanged += (_, _) => { completionTimer.Stop(); RefreshCaret(); ScheduleEditRefresh(); };
         ScriptEditor.TextArea.TextEntered += (_, e) => ScheduleCompletion(ScriptEditor, e.Text);
         ConsoleEditor.TextArea.TextEntered += (_, e) => ScheduleCompletion(ConsoleEditor, e.Text);
-        ConsoleEditor.TextArea.Caret.PositionChanged += (_, _) => { completionTimer.Stop(); RefreshCaret(); };
+        ConsoleEditor.TextArea.Caret.PositionChanged += (_, _) => { completionTimer.Stop(); RefreshCaret(); ScheduleEditRefresh(); };
         ConsoleEditor.TextArea.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Enter && !settings.ConsoleCompletionOnEnter) Completion?.Close();
@@ -450,9 +453,26 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         breakpointMargin.InvalidateVisual();
         folding?.UpdateFoldings(settings.ShowOutlining && colorizer.Analysis is { } parsed
             ? parsed.Folds.Select(f => new NewFolding(f.Start, f.End)) : [], -1);
-        Diagnostics.IsVisible = !result.Diagnostics.IsEmpty;
+        DiagnosticButton.IsVisible = Diagnostics.IsVisible = !result.Diagnostics.IsEmpty;
+        var count = result.Diagnostics.Length;
+        DiagnosticCount.Text = count == 1 ? UiText.Get("SingleError") : string.Format(UiText.Get("ErrorCount"), count);
+        AutomationProperties.SetName(DiagnosticButton, $"{DiagnosticCount.Text}. {UiText.Get("NextDiagnostic")}");
         Diagnostics.Text = string.Join("  |  ", result.Diagnostics.Take(3).Select(
             diagnostic => $"Line {ScriptEditorControl.Document.GetLineByOffset(diagnostic.Span.Start).LineNumber}: {diagnostic.Message}"));
+    }
+
+    private void OnNextDiagnostic(object? sender, RoutedEventArgs e)
+    {
+        var issues = ScriptEditorControl.Analysis.Diagnostics;
+        if (issues.IsEmpty) return;
+        var caret = ScriptEditor.CaretOffset;
+        var offset = issues.Select(item => item.Span.Start).Where(start => start > caret).DefaultIfEmpty(issues[0].Span.Start).Min();
+        foreach (var fold in (folding?.AllFoldings ?? []).Where(f => f.StartOffset < offset && f.EndOffset > offset))
+            fold.IsFolded = false;
+        ScriptEditor.TextArea.ClearSelection();
+        ScriptEditor.CaretOffset = Math.Min(ScriptEditor.Document.TextLength, offset);
+        ScriptEditor.ScrollTo(ScriptEditor.TextArea.Caret.Line, ScriptEditor.TextArea.Caret.Column);
+        ScriptEditor.TextArea.Focus();
     }
 
     private void RefreshCaret()
@@ -471,9 +491,12 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         var ready = state == SessionState.Ready;
         var paused = displayedSession?.Engine.IsDebuggerPaused == true;
         var nested = displayedSession?.Engine.IsNestedPromptActive == true;
-        RunButton.IsEnabled = displayedFile is not null && (ready || paused) && displayedSession?.Evaluating != true;
-        SelectionButton.IsEnabled = displayedFile is not null && (ready || paused || nested) && displayedSession?.Evaluating != true;
-        StopButton.IsEnabled = state is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt;
+        RunLabel.Text = paused ? UiText.Get("Continue").Replace("_", "") : UiText.Get("RunButton");
+        RunGlyph.Kind = paused ? "Continue" : "Run";
+        var runName = UiText.Get(paused ? "Continue" : "Run").Replace("_", "");
+        AutomationProperties.SetName(RunButton, runName);
+        ToolTip.SetTip(RunButton, $"{runName} (F5)");
+        UpdateStatusDot(state);
         var validCommand = CommandForm.Result is { IsValid: true };
         CommandRunButton.IsEnabled = ready && validCommand;
         CommandCopyButton.IsEnabled = validCommand;
@@ -834,19 +857,28 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         session.Completion = new(original, session.Input, ConsoleEditor.CaretOffset - session.Console.InputStart, index, matches);
     }
 
+    private void UpdateStatusDot(SessionState state) => StatusDot.Fill = DesktopTheme.Brush(state switch
+    {
+        SessionState.Ready => "RunInkBrush",
+        SessionState.Debugging or SessionState.NestedPrompt => "ErrorInkBrush",
+        SessionState.Disposed => "DisabledTextBrush",
+        _ => "AccentInkBrush"
+    });
+
     private void ApplyAppearance()
     {
         DesktopTheme.ApplyResources(this);
         var family = new FontFamily(settings.FontFamily + ", Consolas, DejaVu Sans Mono, Menlo, monospace");
         ScriptEditor.FontFamily = ConsoleEditor.FontFamily = family;
+        UpdateStatusDot(displayedSession?.Engine.State ?? SessionState.Starting);
+        colorizer.Theme = WorkbenchPalettes.Resolve(settings.Theme);
         IBrush ColorBrush(string key, string system) => DesktopTheme.HighContrast ? DesktopTheme.Brush(system) :
-            new SolidColorBrush(Color.Parse(settings.Theme.Colors[key]));
+            new SolidColorBrush(Color.Parse(colorizer.Theme.Colors[key]));
         ScriptEditor.Background = ScriptPane.Background = ColorBrush("Script.Background", "WindowBrush");
         ScriptEditor.Foreground = ColorBrush("Script.Foreground", "WindowTextBrush");
         ConsolePane.Background = ColorBrush("Console.Background", "WindowBrush");
         ConsoleEditor.Background = ColorBrush("Console.TextBackground", "WindowBrush");
         ConsoleEditor.Foreground = ColorBrush("Console.Foreground", "WindowTextBrush");
-        colorizer.Theme = settings.Theme;
         ScriptEditor.Options.HighlightCurrentLine = !DesktopTheme.HighContrast;
         ScriptEditor.LineNumbersForeground = DesktopTheme.Brush("DisabledTextBrush");
         ScriptEditor.TextArea.SelectionBrush = ConsoleEditor.TextArea.SelectionBrush = DesktopTheme.Brush("SelectionBrush");
@@ -905,11 +937,12 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         {
             button.Focusable = false;
             if (button.Tag is not string action) continue;
+            tools[action] = button;
             var key = action switch { "Top" => "PaneTop", "Right" => "PaneRight", "Maximized" => "PaneMaximized", _ => action };
             var label = UiText.Get(key).Replace("_", "").TrimEnd('.');
             AutomationProperties.SetName(button, label);
             var gesture = ActionMenus().FirstOrDefault(m => m.Tag as string == action)?.InputGesture;
-            ToolTip.SetTip(button, gesture is null ? label : $"{label} ({gesture})");
+            ToolTip.SetTip(button, action == "Stop" ? $"{label} (Ctrl+Break)" : gesture is null ? label : $"{label} ({gesture})");
         }
     }
 
@@ -966,9 +999,24 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 "CheckForUpdates" => !checkingForUpdates,
                 _ => true
             };
+            if (!tools.TryGetValue(action, out var tool)) continue;
+            tool.IsVisible = item.IsVisible;
+            tool.IsEnabled = item.IsEnabled;
+            tool.Classes.Set("active", item.IsChecked);
         }
-        foreach (var button in WorkbenchToolbar.GetLogicalDescendants().OfType<Button>())
-            if (button.Tag as string == "Commands") button.IsVisible = hostingOptions.EnableCommandsPane;
+    }
+
+    private void ScheduleEditRefresh()
+    {
+        if (editRefreshQueued || windowClosed) return;
+        editRefreshQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            editRefreshQueued = false;
+            if (windowClosed) return;
+            foreach (var (action, tool) in tools)
+                if (action is "Undo" or "Redo" or "Cut" or "Copy" or "Paste") tool.IsEnabled = CanEdit(action);
+        }, DispatcherPriority.Background);
     }
 
     private bool CanEdit(string action)

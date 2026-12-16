@@ -3,7 +3,9 @@
         xmlns:edit="clr-namespace:AvaloniaEdit;assembly=AvaloniaEdit"
         xmlns:local="using:Iseberg"
         xmlns:editor="using:Iseberg.Editor"
-        x:Class="Iseberg.WorkbenchControl">
+        x:Class="Iseberg.WorkbenchControl"
+        FontFamily="{DynamicResource DesktopFontFamily}" FontSize="{DynamicResource DesktopFontSize}"
+        Background="{DynamicResource ControlBrush}" Foreground="{DynamicResource ControlTextBrush}">
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
     <Menu x:Name="WorkbenchMenu" Grid.Row="0">
       <MenuItem Header="_File">
@@ -97,29 +99,54 @@
         <MenuItem Header="_About Iseberg" Tag="About" Click="OnAction" />
       </MenuItem>
     </Menu>
-    <Border x:Name="WorkbenchToolbar" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,1" Padding="4,1">
-      <StackPanel Orientation="Horizontal" Spacing="1">
-        <Button Classes="tool" Tag="New" Click="OnAction" ToolTip.Tip="New (Ctrl+N)" AutomationProperties.Name="New script"><local:ToolbarIcon Kind="New" /></Button>
-        <Button Classes="tool" Tag="Open" Click="OnAction" ToolTip.Tip="Open (Ctrl+O)" AutomationProperties.Name="Open script"><local:ToolbarIcon Kind="Open" /></Button>
-        <Button Classes="tool" Tag="Save" Click="OnAction" ToolTip.Tip="Save (Ctrl+S)" AutomationProperties.Name="Save script"><local:ToolbarIcon Kind="Save" /></Button>
-        <Button Classes="tool" Tag="SaveAll" Click="OnAction" ToolTip.Tip="Save all" AutomationProperties.Name="Save all"><local:ToolbarIcon Kind="SaveAll" /></Button>
-        <Border Width="1" Margin="5,3" Background="#BABABA" />
-        <Button Classes="tool" Tag="Cut" Click="OnAction" ToolTip.Tip="Cut (Ctrl+X)" AutomationProperties.Name="Cut"><local:ToolbarIcon Kind="Cut" /></Button>
-        <Button Classes="tool" Tag="Copy" Click="OnAction" ToolTip.Tip="Copy (Ctrl+C)" AutomationProperties.Name="Copy"><local:ToolbarIcon Kind="Copy" /></Button>
-        <Button Classes="tool" Tag="Paste" Click="OnAction" ToolTip.Tip="Paste (Ctrl+V)" AutomationProperties.Name="Paste"><local:ToolbarIcon Kind="Paste" /></Button>
-        <Border Width="1" Margin="5,3" Background="#BABABA" />
-        <Button Classes="tool" Tag="Undo" Click="OnAction" ToolTip.Tip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo"><local:ToolbarIcon Kind="Undo" /></Button>
-        <Button Classes="tool" Tag="Redo" Click="OnAction" ToolTip.Tip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo"><local:ToolbarIcon Kind="Redo" /></Button>
-        <Border Width="1" Margin="5,3" Background="#BABABA" />
-        <Button x:Name="RunButton" Classes="tool" Tag="Run" Click="OnAction" ToolTip.Tip="Run script / Continue (F5)" AutomationProperties.Name="Run script"><local:ToolbarIcon Kind="Run" /></Button>
-        <Button x:Name="SelectionButton" Classes="tool" Tag="RunSelection" Click="OnAction" ToolTip.Tip="Run selection (F8)" AutomationProperties.Name="Run selection"><local:ToolbarIcon Kind="Selection" /></Button>
-        <Button x:Name="StopButton" Classes="tool" Tag="Stop" Click="OnAction" ToolTip.Tip="Stop operation (Ctrl+Break)" AutomationProperties.Name="Stop operation"><local:ToolbarIcon Kind="Stop" /></Button>
-        <Border Width="1" Margin="5,3" Background="#BABABA" />
-        <Button Classes="tool" Tag="Top" Click="OnAction" ToolTip.Tip="Script pane top (Ctrl+1)" AutomationProperties.Name="Script pane top"><local:ToolbarIcon Kind="Top" /></Button>
-        <Button Classes="tool" Tag="Right" Click="OnAction" ToolTip.Tip="Script pane right (Ctrl+2)" AutomationProperties.Name="Script pane right"><local:ToolbarIcon Kind="Right" /></Button>
-        <Button Classes="tool" Tag="Maximized" Click="OnAction" ToolTip.Tip="Script pane maximized (Ctrl+3)" AutomationProperties.Name="Script pane maximized"><local:ToolbarIcon Kind="Maximized" /></Button>
-        <Button Classes="tool" Tag="Commands" Click="OnAction" ToolTip.Tip="Show commands (Ctrl+Shift+C)" AutomationProperties.Name="Commands pane"><local:ToolbarIcon Kind="Commands" /></Button>
-      </StackPanel>
+    <Border x:Name="WorkbenchToolbar" Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,1"
+            Background="{DynamicResource WindowBrush}" Padding="5,3">
+      <WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="1">
+          <Button Classes="tool" Tag="New" Click="OnAction"><local:ToolbarIcon Kind="New" /></Button>
+          <Button Classes="tool" Tag="Open" Click="OnAction"><local:ToolbarIcon Kind="Open" /></Button>
+          <Button Classes="tool" Tag="Save" Click="OnAction"><local:ToolbarIcon Kind="Save" /></Button>
+          <Button Classes="tool" Tag="SaveAll" Click="OnAction"><local:ToolbarIcon Kind="SaveAll" /></Button>
+          <Button Classes="tool" Tag="NewSession" Click="OnAction"><local:ToolbarIcon Kind="NewSession" /></Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="1">
+          <Border Width="1" Margin="5,5" Background="{DynamicResource BorderBrush}" />
+          <Button Classes="tool" Tag="Cut" Click="OnAction"><local:ToolbarIcon Kind="Cut" /></Button>
+          <Button Classes="tool" Tag="Copy" Click="OnAction"><local:ToolbarIcon Kind="Copy" /></Button>
+          <Button Classes="tool" Tag="Paste" Click="OnAction"><local:ToolbarIcon Kind="Paste" /></Button>
+          <Button Classes="tool" Tag="Find" Click="OnAction"><local:ToolbarIcon Kind="Find" /></Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="1">
+          <Border Width="1" Margin="5,5" Background="{DynamicResource BorderBrush}" />
+          <Button Classes="tool" Tag="Undo" Click="OnAction"><local:ToolbarIcon Kind="Undo" /></Button>
+          <Button Classes="tool" Tag="Redo" Click="OnAction"><local:ToolbarIcon Kind="Redo" /></Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="1">
+          <Border Width="1" Margin="5,5" Background="{DynamicResource BorderBrush}" />
+          <Button x:Name="RunButton" Classes="tool caption" Tag="Run" Click="OnAction">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:ToolbarIcon x:Name="RunGlyph" Kind="Run" />
+              <TextBlock x:Name="RunLabel" Text="{local:Ui RunButton}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="SelectionButton" Classes="tool" Tag="RunSelection" Click="OnAction"><local:ToolbarIcon Kind="RunSelection" /></Button>
+          <Button x:Name="StopButton" Classes="tool caption" Tag="Stop" Click="OnAction">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <local:ToolbarIcon x:Name="StopGlyph" Kind="Stop" />
+              <TextBlock x:Name="StopLabel" Text="{local:Ui StopLabel}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+          </Button>
+          <Button Classes="tool" Tag="Clear" Click="OnAction"><local:ToolbarIcon Kind="Clear" /></Button>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="1">
+          <Border Width="1" Margin="5,5" Background="{DynamicResource BorderBrush}" />
+          <Button Classes="tool" Tag="Top" Click="OnAction"><local:ToolbarIcon Kind="Top" /></Button>
+          <Button Classes="tool" Tag="Right" Click="OnAction"><local:ToolbarIcon Kind="Right" /></Button>
+          <Button Classes="tool" Tag="Maximized" Click="OnAction"><local:ToolbarIcon Kind="Maximized" /></Button>
+          <Button Classes="tool" Tag="Commands" Click="OnAction"><local:ToolbarIcon Kind="Commands" /></Button>
+          <Button Classes="tool" Tag="DebuggerPanes" Click="OnAction"><local:ToolbarIcon Kind="DebuggerPanes" /></Button>
+        </StackPanel>
+      </WrapPanel>
     </Border>
     <TabStrip Grid.Row="2" x:Name="SessionTabs" Classes="workbenchTabs" IsVisible="{Binding ShowSessionTabs}" ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" SelectionChanged="OnSessionChanged" Background="{DynamicResource ControlBrush}">
       <TabStrip.ItemTemplate>
@@ -136,7 +163,7 @@
     </TabStrip>
     <Grid Grid.Row="3" x:Name="OuterGrid" ColumnDefinitions="*,5,290,0,0">
       <Grid x:Name="PaneGrid" RowDefinitions="3*,5,2*" ColumnDefinitions="*">
-        <Grid x:Name="ScriptPane" RowDefinitions="Auto,*,Auto" Background="White">
+        <Grid x:Name="ScriptPane" RowDefinitions="Auto,*,Auto" Background="{DynamicResource WindowBrush}">
           <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource ControlBrush}">
             <TabStrip x:Name="FileTabs" Classes="workbenchTabs" ItemsSource="{Binding SelectedSession.Files}" SelectedItem="{Binding SelectedSession.SelectedFile, Mode=OneWay}" SelectionChanged="OnFileChanged">
               <TabStrip.ItemTemplate>
@@ -146,7 +173,7 @@
                       <Button Classes="close" Click="OnCloseFile" ToolTip.Tip="{local:Ui CloseScript}" AutomationProperties.Name="{local:Ui CloseScript}"><local:ToolbarIcon Kind="Close" Width="16" Height="16" /></Button>
                     </Border>
                     <TextBlock Text="{Binding File.Title}" TextTrimming="PrefixCharacterEllipsis" VerticalAlignment="Center"
-                               ToolTip.Tip="{Binding File.Title}" />
+                               ToolTip.Tip="{Binding File.ToolTip}" />
                   </DockPanel>
                 </DataTemplate>
               </TabStrip.ItemTemplate>
@@ -154,13 +181,13 @@
           </Border>
           <editor:PowerShellEditorControl x:Name="ScriptEditorControl" Grid.Row="1"
                            EditorName="Script editor" EnableSyntaxHighlighting="False" />
-          <TextBlock Grid.Row="2" x:Name="Diagnostics" Foreground="{DynamicResource WindowTextBrush}" Background="{DynamicResource WindowBrush}" Padding="5,2" IsVisible="False" TextWrapping="Wrap" MaxHeight="45" AutomationProperties.Name="Script diagnostics" />
+          <TextBlock Grid.Row="2" x:Name="Diagnostics" Foreground="{DynamicResource ErrorInkBrush}" Background="{DynamicResource WindowBrush}" Padding="10,4" IsVisible="False" TextWrapping="Wrap" MaxHeight="45" AutomationProperties.Name="Script diagnostics" />
         </Grid>
         <GridSplitter x:Name="PaneSplitter" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" Background="{DynamicResource ControlBrush}" AutomationProperties.Name="Script and console pane divider" />
-        <Grid x:Name="ConsolePane" Grid.Row="2" RowDefinitions="*,Auto" Background="#012456">
+        <Grid x:Name="ConsolePane" Grid.Row="2" RowDefinitions="*,Auto" Background="{DynamicResource WindowBrush}">
           <editor:AccessibleTextEditor x:Name="ConsoleEditor"
                            FontFamily="Consolas, Cascadia Code, DejaVu Sans Mono, Menlo, monospace"
-                           FontSize="16" Background="#012456" Foreground="White"
+                           FontSize="16" Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource WindowTextBrush}"
                            WordWrap="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                            AutomationProperties.Name="PowerShell console" />
           <Border Grid.Row="1" x:Name="ProgressPanel" IsVisible="False" Background="{DynamicResource ControlBrush}" Padding="8,4" VerticalAlignment="Bottom">
@@ -243,12 +270,20 @@
       </Border>
     </Grid>
     <Border x:Name="WorkbenchStatusBar" Grid.Row="4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource ControlBrush}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="5,2">
-        <TextBlock x:Name="StatusText" Text="{local:Ui Starting}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="10,1">
+        <Ellipse x:Name="StatusDot" Width="8" Height="8" Margin="0,0,8,0" Fill="{DynamicResource AccentInkBrush}" />
+        <TextBlock Grid.Column="1" x:Name="StatusText" Text="{local:Ui Starting}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite" />
-        <TextBlock Grid.Column="1" x:Name="CaretText" Text="Ln 1  Col 1" Width="125" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="2" x:Name="EncodingText" Text="UTF-8" Width="90" VerticalAlignment="Center" />
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+        <Button Grid.Column="2" x:Name="DiagnosticButton" Classes="tool caption" Click="OnNextDiagnostic" IsVisible="False"
+                ToolTip.Tip="{local:Ui NextDiagnostic}" AutomationProperties.Name="{local:Ui NextDiagnostic}">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <local:ToolbarIcon Kind="Diagnostic" Width="16" Height="16" />
+            <TextBlock x:Name="DiagnosticCount" VerticalAlignment="Center" Foreground="{DynamicResource ErrorInkBrush}" />
+          </StackPanel>
+        </Button>
+        <TextBlock Grid.Column="3" x:Name="CaretText" Text="Ln 1  Col 1" MinWidth="105" Margin="14,0" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="4" x:Name="EncodingText" Text="UTF-8" MinWidth="70" Margin="0,0,12,0" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6">
           <TextBlock x:Name="ZoomText" Text="100%" VerticalAlignment="Center" Width="38" />
           <Slider x:Name="ZoomSlider" Minimum="20" Maximum="400" Value="100" Width="110" ValueChanged="OnZoomChanged" AutomationProperties.Name="Zoom percentage" />
         </StackPanel>

@@ -21,133 +21,84 @@ public sealed class ToolbarIcon : Control
         base.OnDetachedFromVisualTree(e);
     }
 
+    // Only the fixed path strings below are cached. Arbitrary Kind values share the fallback.
+    private static readonly Dictionary<string, Geometry> Shapes = [];
+
     public override void Render(DrawingContext context)
     {
-        using var scale = context.PushTransform(Matrix.CreateScale(Bounds.Width / 18, Bounds.Height / 18));
-        var ink = DesktopTheme.HighContrast ? DesktopTheme.Brush("ControlTextBrush") : Brushes.DimGray;
-        var stroke = new Pen(ink, 1);
-        void Shape(string path, IBrush fill) => context.DrawGeometry(
-            DesktopTheme.HighContrast && fill != Brushes.Transparent ? DesktopTheme.Brush("WindowBrush") : fill,
-            stroke, Geometry.Parse(path));
-        switch (Kind)
+        var path = PathFor(Kind);
+        if (!Shapes.TryGetValue(path, out var shape)) Shapes[path] = shape = Geometry.Parse(path);
+        var ink = DesktopTheme.Brush(Kind switch
         {
-            case "New": Shape("M3,1 L11,1 15,5 15,17 3,17 Z", Brushes.White); Shape("M11,1 L11,5 15,5", Brushes.LightGray); break;
-            case "Encoding":
-                Shape("M2,1 L16,1 16,17 2,17 Z", Brushes.White);
-                Shape("M5,13 L8,5 11,13 M6,10 L10,10 M12,5 L14,5 M12,9 L14,9 M12,13 L14,13", Brushes.Transparent);
-                break;
-            case "Reload":
-                Shape("M14,5 C6,-1 0,7 4,13 C8,19 17,14 16,8 M14,1 L14,5 10,5", Brushes.Transparent);
-                break;
-            case "Print":
-                Shape("M5,1 L13,1 13,7 5,7 Z", Brushes.White);
-                Shape("M1,6 L17,6 17,13 1,13 Z", Brushes.LightGray);
-                Shape("M5,10 L13,10 13,17 5,17 Z M7,13 L11,13", Brushes.White);
-                break;
-            case "OpenRemoteFile":
-            case "Open": Shape("M1,5 L1,3 7,3 9,5 16,5 16,15 1,15 Z", Brushes.Goldenrod); Shape("M1,15 L4,8 18,8 15,15 Z", Brushes.Khaki); break;
-            case "Save":
-            case "SaveAll":
-                Shape("M2,1 L14,1 16,3 16,17 2,17 Z", Brushes.SteelBlue);
-                Shape("M5,1 L12,1 12,7 5,7 Z", Brushes.WhiteSmoke);
-                Shape("M5,10 L13,10 13,17 5,17 Z", Brushes.White);
-                if (Kind == "SaveAll") Shape("M0,4 L0,18 12,18", Brushes.Transparent);
-                break;
-            case "Run": case "Continue": Shape("M5,2 L15,9 5,16 Z", Brushes.ForestGreen); break;
-            case "Selection": case "RunSelection": Shape("M1,2 L10,2 10,5 1,5 Z M1,7 L7,7 7,10 1,10 Z M1,12 L7,12 7,15 1,15 Z", Brushes.SteelBlue); Shape("M9,7 L17,12 9,17 Z", Brushes.ForestGreen); break;
-            case "Stop": Shape("M3,3 L15,3 15,15 3,15 Z", Brushes.DarkRed); break;
-            case "BreakAll": Shape("M4,3 L7,3 7,15 4,15 Z M11,3 L14,3 14,15 11,15 Z", Brushes.Goldenrod); break;
-            case "Copy": Shape("M2,1 L11,1 11,13 2,13 Z", Brushes.White); Shape("M6,5 L15,5 15,17 6,17 Z", Brushes.White); break;
-            case "Paste": Shape("M3,3 L15,3 15,17 3,17 Z", Brushes.Goldenrod); Shape("M6,1 L12,1 12,5 6,5 Z", Brushes.LightGray); Shape("M7,7 L17,7 17,18 7,18 Z", Brushes.White); break;
-            case "Cut": context.DrawLine(new Pen(ink, 2), new(4, 14), new(14, 2)); context.DrawLine(new Pen(ink, 2), new(14, 14), new(4, 2)); context.DrawEllipse(null, new Pen(ink, 1.5), new Point(3, 14), 2.5, 2.5); context.DrawEllipse(null, new Pen(ink, 1.5), new Point(15, 14), 2.5, 2.5); break;
-            case "Undo": Shape("M7,2 L1,7 7,11 7,8 C14,6 17,12 13,16 C20,12 16,3 7,5 Z", Brushes.SteelBlue); break;
-            case "CheckForUpdates":
-                Shape("M9,2 L9,12 M5,8 L9,12 13,8 M3,13 L3,16 15,16 15,13", Brushes.Transparent);
-                break;
-            case "Redo": Shape("M11,2 L17,7 11,11 11,8 C4,6 1,12 5,16 C-2,12 2,3 11,5 Z", Brushes.SteelBlue); break;
-            case "Close": case "CloseSession": case "Exit": case "ExitRemoteSession":
-                context.DrawLine(new Pen(ink, 1.5), new(4, 4), new(14, 14));
-                context.DrawLine(new Pen(ink, 1.5), new(14, 4), new(4, 14)); break;
-            case "SaveAs":
-                Shape("M2,1 L14,1 16,3 16,17 2,17 Z", Brushes.SteelBlue);
-                Shape("M5,1 L12,1 12,7 5,7 Z", Brushes.White);
-                Shape("M7,15 L14,8 17,11 10,18 6,18 Z", Brushes.Goldenrod); break;
-            case "NewSession":
-                Shape("M1,2 L17,2 17,16 1,16 Z", Brushes.SteelBlue);
-                Shape("M4,5 L7,8 4,11 M9,11 L13,11", Brushes.Transparent);
-                context.DrawLine(new Pen(ink, 2), new(11, 3), new(17, 3));
-                context.DrawLine(new Pen(ink, 2), new(14, 0), new(14, 6)); break;
-            case "NewRemoteSession":
-                Shape("M1,1 L10,1 10,9 1,9 Z M8,9 L17,9 17,17 8,17 Z", Brushes.SteelBlue);
-                Shape("M3,4 L6,6 3,8 M10,12 L13,14 10,16 M11,4 L15,4 15,8", Brushes.Transparent);
-                break;
-            case "Find": case "Replace": case "GoToLine":
-                context.DrawEllipse(null, new Pen(ink, 2), new(7, 7), 5, 5);
-                context.DrawLine(new Pen(ink, 2), new(11, 11), new(17, 17));
-                if (Kind == "Replace") Shape("M1,15 L8,15 6,12 M8,15 L6,18", Brushes.Transparent); break;
-            case "Breakpoint": case "RemoveBreakpoints": case "NewBreakpoint":
-                context.DrawEllipse(DesktopTheme.HighContrast ? DesktopTheme.Brush("ControlTextBrush") : Brushes.DarkRed, null, new(9, 9), 6, 6);
-                if (Kind == "RemoveBreakpoints") context.DrawLine(new Pen(DesktopTheme.Brush("WindowBrush"), 2), new(4, 14), new(14, 4));
-                if (Kind == "NewBreakpoint")
-                {
-                    var plus = new Pen(DesktopTheme.Brush("WindowBrush"), 2);
-                    context.DrawLine(plus, new(5, 9), new(13, 9));
-                    context.DrawLine(plus, new(9, 5), new(9, 13));
-                }
-                break;
-            case "StepInto": case "StepOver": case "StepOut":
-                Shape(Kind == "StepOut" ? "M9,14 L9,3 M5,7 L9,3 13,7" : "M9,2 L9,12 M5,8 L9,12 13,8", Brushes.Transparent);
-                Shape("M2,15 L16,15 16,17 2,17 Z", Brushes.SteelBlue);
-                if (Kind == "StepOver") Shape("M2,9 C2,0 16,0 16,9", Brushes.Transparent); break;
-            case "Help": case "About":
-                context.DrawEllipse(DesktopTheme.HighContrast ? DesktopTheme.Brush("WindowBrush") : Brushes.LightBlue, stroke, new(9, 9), 8, 8);
-                Shape("M6,6 C6,2 13,2 13,6 C13,9 9,8 9,11 M9,13 L9,15", Brushes.Transparent); break;
-            case "Question":
-                context.DrawEllipse(DesktopTheme.HighContrast ? DesktopTheme.Brush("SelectionBrush") : Brushes.RoyalBlue,
-                    stroke, new(9, 9), 8, 8);
-                context.DrawGeometry(null, new Pen(DesktopTheme.HighContrast ? DesktopTheme.Brush("SelectionTextBrush") : Brushes.White, 1.5),
-                    Geometry.Parse("M6,6 C6,2 13,2 13,6 C13,9 9,8 9,11 M9,13 L9,15")); break;
-            case "Options":
-                Shape("M7,1 L11,1 12,4 15,4 17,7 15,9 17,12 15,15 12,14 11,17 7,17 6,14 3,15 1,12 3,9 1,7 3,4 6,4 Z", Brushes.LightGray);
-                context.DrawEllipse(null, stroke, new(9, 9), 3, 3); break;
-            case "Snippets": case "Complete": case "MatchBrace": case "SelectBrace":
-            case "CreateSnippet": case "ImportSnippets": case "ExportSnippets":
-                Shape("M6,2 L3,2 3,7 1,9 3,11 3,16 6,16 M12,2 L15,2 15,7 17,9 15,11 15,16 12,16", Brushes.Transparent);
-                if (Kind == "Complete") Shape("M9,3 L7,9 11,9 9,15", Brushes.Goldenrod);
-                if (Kind is "MatchBrace" or "SelectBrace") Shape("M6,9 L12,9 M9,6 L12,9 9,12", Brushes.Transparent);
-                if (Kind == "CreateSnippet") Shape("M6,9 L12,9 M9,6 L9,12", Brushes.Transparent);
-                if (Kind is "ImportSnippets" or "ExportSnippets")
-                    Shape(Kind == "ImportSnippets" ? "M9,4 L9,14 M6,11 L9,14 12,11" : "M9,14 L9,4 M6,7 L9,4 12,7", Brushes.Transparent);
-                break;
-            case "Clear":
-                Shape("M12,1 L16,3 9,15 3,12 Z", Brushes.Khaki);
-                Shape("M3,12 L9,15 7,18 1,15 Z", Brushes.SteelBlue); break;
-            case "Profiles": case "AutoProfiles": case "ExecutionPolicy":
-                Shape("M3,1 L15,1 15,17 3,17 Z", Brushes.White);
-                Shape(Kind is "Profiles" or "AutoProfiles" ? "M6,5 L12,5 M6,8 L12,8 M6,11 L10,11" : "M5,8 L8,12 13,5", Brushes.Transparent); break;
-            case "SelectAll":
-                Shape("M2,2 L16,2 16,16 2,16 Z M5,5 L13,5 M5,9 L13,9 M5,13 L13,13", Brushes.Transparent); break;
-            case "ZoomIn": case "ZoomOut":
-                context.DrawEllipse(null, stroke, new(7, 7), 6, 6);
-                context.DrawLine(stroke, new(12, 12), new(17, 17));
-                context.DrawLine(stroke, new(3, 7), new(11, 7));
-                if (Kind == "ZoomIn") context.DrawLine(stroke, new(7, 3), new(7, 11)); break;
-            case "Fold":
-                Shape("M3,3 L15,3 15,15 3,15 Z M6,9 L12,9", Brushes.White); break;
-            case "LineNumbers": case "WordWrap":
-                Shape("M1,3 L3,3 M1,8 L3,8 M1,13 L3,13 M6,3 L17,3 M6,8 L17,8 M6,13 L13,13", Brushes.Transparent); break;
-            case "Top": case "Right": case "Maximized": case "Commands": case "ShowCommand": case "FocusScript": case "FocusConsole": case "DebuggerPanes":
-                Shape("M1,2 L17,2 17,16 1,16 Z", Brushes.White);
-                Shape("M1,2 L17,2 17,5 1,5 Z", Brushes.SteelBlue);
-                if (Kind == "Top") Shape("M2,11 L16,11 16,15 2,15 Z", Brushes.MidnightBlue);
-                if (Kind == "Right") Shape("M2,6 L8,6 8,15 2,15 Z", Brushes.MidnightBlue);
-                if (Kind == "Commands") Shape("M11,6 L16,6 16,15 11,15 Z", Brushes.LightGray);
-                if (Kind == "ShowCommand") Shape("M3,7 L6,7 6,10 3,10 Z M8,7 L15,7 M3,12 L6,12 6,15 3,15 Z M8,12 L15,12", Brushes.Transparent);
-                if (Kind == "FocusScript") Shape("M3,7 L15,7 M3,10 L15,10 M3,13 L10,13", Brushes.Transparent);
-                if (Kind == "FocusConsole") Shape("M3,7 L6,10 3,13 M8,13 L13,13", Brushes.Transparent);
-                if (Kind == "DebuggerPanes") Shape("M2,11 L16,11 M7,11 L7,15 M12,11 L12,15", Brushes.Transparent);
-                break;
-            default: throw new InvalidOperationException($"Unknown toolbar icon: {Kind}");
-        }
+            "Run" or "Continue" or "RunSelection" or "Selection" => "RunInkBrush",
+            "Stop" or "Breakpoint" or "BreakAll" or "Diagnostic" => "ErrorInkBrush",
+            "NewSession" or "Save" or "SaveAll" or "Commands" or "DebuggerPanes" => "AccentInkBrush",
+            _ => "ControlTextBrush"
+        });
+        if (DesktopTheme.HighContrast)
+            ink = Avalonia.Controls.Documents.TextElement.GetForeground(this) ?? DesktopTheme.Brush("ControlTextBrush");
+        var filled = Kind is "Run" or "Stop" or "Breakpoint";
+        using var scale = context.PushTransform(Matrix.CreateScale(Bounds.Width / 20, Bounds.Height / 20));
+        context.DrawGeometry(filled ? ink : null, new Pen(ink, 1.55, lineCap: PenLineCap.Round,
+            lineJoin: PenLineJoin.Round), shape);
     }
+
+    private static string PathFor(string kind) => kind switch
+    {
+        "New" => "M4 2H12L16 6V18H4Z M12 2V6H16 M7 12H13 M10 9V15",
+        "Open" or "OpenRemoteFile" => "M2 16V4H8L10 6H16V9 M2 16L5 9H18L15 16Z",
+        "Save" => "M3 2H14L17 5V18H3Z M6 2V7H13V2 M6 18V11H14V18",
+        "SaveAll" => "M5 2H15L18 5V15H5Z M8 2V6H14V2 M8 15V10H15V15 M2 6V18H14",
+        "SaveAs" => "M8 17H2V2H13L16 5V7 M5 2V7H12V2 M10 18L11 15L17 9L19 11L13 17Z",
+        "Encoding" => "M2 15L6 5L10 15 M4 12H8 M13 6H18 M13 10H17 M13 14H18",
+        "Print" => "M5 7V2H15V7 M5 14H2V7H18V14H15 M5 11H15V18H5Z M13 9H15",
+        "Reload" or "CheckForUpdates" => "M16 7A7 7 0 1 0 17 12 M16 2V7H11",
+        "Close" or "CloseSession" => "M5 5L15 15 M15 5L5 15",
+        "Exit" or "ExitRemoteSession" => "M9 3H3V17H9 M7 10H18 M14 6L18 10L14 14",
+        "NewSession" => "M17 9V3H2V16H9 M5 7L8 10L5 13 M11 14H19 M15 10V18",
+        "NewRemoteSession" => "M2 3H18V14H2Z M5 6L8 8.5L5 11 M10 11H14 M10 14V17 M6 17H14",
+        "Copy" => "M7 7H17V18H7Z M4 13H3V2H13V4",
+        "Paste" => "M6 4H3V18H17V4H14 M7 2H13V6H7Z M7 10H13 M7 14H11",
+        "Cut" => "M7 5A2.5 2.5 0 1 1 2 5A2.5 2.5 0 1 1 7 5 M7 15A2.5 2.5 0 1 1 2 15A2.5 2.5 0 1 1 7 15 M6.5 6.5L17 17 M6.5 13.5L17 3",
+        "Undo" => "M7 3L2 8L7 13 M2 8H12Q18 8 18 14V16",
+        "Redo" => "M13 3L18 8L13 13 M18 8H8Q2 8 2 14V16",
+        "Find" => "M14 8A6 6 0 1 1 2 8A6 6 0 1 1 14 8 M12.5 12.5L18 18",
+        "Replace" => "M2 6H17L13 2 M18 14H3L7 18",
+        "GoToLine" => "M2 10H11 M7 6L11 10L7 14 M14 4H18 M14 10H18 M14 16H18",
+        "Run" => "M5 3L17 10L5 17Z",
+        "Continue" => "M3 3L14 10L3 17Z M17 3V17",
+        "Selection" or "RunSelection" => "M2 4H13 M2 9H7 M2 14H7 M10 8L18 13L10 18Z",
+        "Stop" => "M4 4H16V16H4Z",
+        "BreakAll" => "M6 4V16 M14 4V16",
+        "Breakpoint" => "M16 10A6 6 0 1 1 4 10A6 6 0 1 1 16 10",
+        "RemoveBreakpoints" => "M3 3L17 17 M5 14A6 6 0 0 0 14 15 M6 5A6 6 0 0 1 15 6",
+        "NewBreakpoint" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10 M7 10H13 M10 7V13",
+        "StepInto" => "M10 2V13 M6 9L10 13L14 9 M4 17H16",
+        "StepOut" => "M10 14V3 M6 7L10 3L14 7 M4 17H16",
+        "StepOver" => "M3 11C3 1 17 1 17 11 M13 8L17 12L19 7 M8 16H12",
+        "Options" => "M2 6H6 M10 6H18 M6 4H10V8H6Z M2 14H10 M14 14H18 M10 12H14V16H10Z",
+        "Snippets" or "Complete" or "MatchBrace" or "SelectBrace" => "M6 5L2 10L6 15 M14 5L18 10L14 15 M12 2L8 18",
+        "CreateSnippet" => "M5 5L1 10L5 15 M8 5L12 10L8 15 M13 14H19 M16 11V17",
+        "ImportSnippets" => "M10 2V12 M6 8L10 12L14 8 M3 12V17H17V12",
+        "ExportSnippets" => "M10 12V2 M6 6L10 2L14 6 M3 12V17H17V12",
+        "Clear" => "M2 12L12 2L18 8L9 17H7Z M7 7L13 13 M9 17H18",
+        "Profiles" or "AutoProfiles" => "M14 6A4 4 0 1 1 6 6A4 4 0 1 1 14 6 M3 18C3 10 17 10 17 18",
+        "ExecutionPolicy" => "M10 2L17 5V10Q16 15 10 18Q4 15 3 10V5Z M7 10L9 12L13 8",
+        "SelectAll" => "M3 7V3H7 M13 3H17V7 M17 13V17H13 M7 17H3V13 M7 7H13V13H7Z",
+        "ZoomIn" => "M14 8A6 6 0 1 1 2 8A6 6 0 1 1 14 8 M12.5 12.5L18 18 M5 8H11 M8 5V11",
+        "ZoomOut" => "M14 8A6 6 0 1 1 2 8A6 6 0 1 1 14 8 M12.5 12.5L18 18 M5 8H11",
+        "Fold" => "M5 3L10 8L15 3 M5 17L10 12L15 17",
+        "LineNumbers" => "M3 4H4V8 M8 6H18 M3 12Q6 11 4 14L3 16H6 M8 14H18",
+        "WordWrap" => "M2 4H18 M2 9H14A3 3 0 0 1 14 15H9 M11 12L8 15L11 18 M2 15H5",
+        "Top" => "M2 3H18V17H2Z M2 11H18",
+        "Right" => "M2 3H18V17H2Z M9 3V17",
+        "Maximized" => "M2 3H18V17H2Z M2 6H18",
+        "Commands" or "ShowCommand" => "M2 3H18V17H2Z M12 3V17 M5 7L8 10L5 13 M15 7V8 M15 12V13",
+        "FocusScript" => "M3 4H17 M3 9H17 M3 14H12",
+        "FocusConsole" => "M3 4L9 10L3 16 M10 16H17",
+        "DebuggerPanes" => "M6 4L4 2 M14 4L16 2 M5 9A5 5 0 0 1 15 9V13A5 5 0 0 1 5 13Z M2 7L5 9H15L18 7 M2 12H5 M15 12H18 M2 17L5 15 M15 15L18 17 M10 9V17",
+        "Diagnostic" => "M10 2L19 17H1Z M10 7V11 M10 14V14.2",
+        "About" => "M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10 M10 9V14 M10 6V6.2",
+        _ => "M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10 M7 7C7 3.5 14 4 13 8Q13 9 10 11 M10 14V14.2"
+    };
 }

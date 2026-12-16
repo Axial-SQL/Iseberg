@@ -2,7 +2,10 @@
 
 A cross-platform desktop workbench inspired by PowerShell ISE, built with Avalonia, AvaloniaEdit, and PowerShell 7.6.11.
 
-![Iseberg showing a syntax-highlighted PowerShell script, console output, and the Commands pane.](docs/images/iseberg.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/iseberg-dark.png">
+  <img alt="Iseberg running a PowerShell latency report with the Commands pane open" src="docs/images/iseberg.png">
+</picture>
 
 [Windows builds](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml) | [Get started](#getting-started) | [Keyboard shortcuts](#keyboard-shortcuts) | [User guide](docs/user-guide.md) | [NuGet hosting](docs/nuget-hosting.md) | [Development guide](docs/development.md)
 

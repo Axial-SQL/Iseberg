@@ -159,7 +159,7 @@
   <data name="ThemeName" xml:space="preserve"><value>Theme name:</value></data>
   <data name="SaveTheme" xml:space="preserve"><value>Save current theme...</value></data>
   <data name="DeleteTheme" xml:space="preserve"><value>Delete selected theme</value></data>
-  <data name="DefaultTheme" xml:space="preserve"><value>Dark Console, Light Editor (default)</value></data>
+  <data name="DefaultTheme" xml:space="preserve"><value>Dark Console, Light Editor (classic)</value></data>
   <data name="LightTheme" xml:space="preserve"><value>Light Console, Light Editor</value></data>
   <data name="DarkTheme" xml:space="preserve"><value>Dark Console, Dark Editor</value></data>
   <data name="CustomTheme" xml:space="preserve"><value>Custom</value></data>
@@ -316,6 +316,10 @@
   <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="HelpButton" xml:space="preserve"><value>Help</value></data>
   <data name="Insert" xml:space="preserve"><value>Insert</value></data>
+  <data name="StopLabel" xml:space="preserve"><value>Stop</value></data>
+  <data name="NextDiagnostic" xml:space="preserve"><value>Go to next syntax error</value></data>
+  <data name="ErrorCount" xml:space="preserve"><value>{0} errors</value></data>
+  <data name="SingleError" xml:space="preserve"><value>1 error</value></data>
   <data name="RunButton" xml:space="preserve"><value>Run</value></data>
   <data name="Ready" xml:space="preserve"><value>Ready</value></data>
   <data name="Starting" xml:space="preserve"><value>Starting PowerShell...</value></data>
