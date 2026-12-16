@@ -37,6 +37,14 @@ Compact installation checks require compatible PowerShell as described under [co
 
 Remoting tests exercise interactive `Enter-PSSession`, remote files, completion, debugger inspection/source navigation, stopping, and connection loss. SSH/WSMan authentication and external-server configuration still need environment-specific verification.
 
+### Verification in CI
+
+On Windows GitHub Actions also runs the native EditorHost smoke test against the packed editor. To reproduce it locally use the native smoke switch described below. Each GUI check requires a success marker and a zero exit code within 90 seconds. The compact configuration test separately requires a failure explaining the missing PowerShell path.
+
+Both Windows ZIP producers use build/Test-Distribution.ps1. The script extracts each locally built archive into a new temporary folder and verifies its contents before launching the extracted executable. Full builds require the core assemblies, runtime files, license and Windows launcher. Compact builds require a single executable. The script deletes the temporary copy on exit. Only run this check on a trusted build because it executes the supplied program.
+
+See the [engineering review](engineering-review.md) for the benchmark procedure, recovery checks and remaining manual release tests.
+
 ## Publish
 
 | Distribution | Contents | PowerShell requirement |

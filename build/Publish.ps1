@@ -20,38 +20,6 @@ $destination = Join-Path $root 'publish'
 $staging = Join-Path $destination (".staging-$Runtime-" + [guid]::NewGuid().ToString('N'))
 $executable = if ($Runtime.StartsWith('win-')) { 'Iseberg.exe' } else { 'Iseberg' }
 
-function Test-Runtime([string] $Path, [bool] $ExpectFailure = $false) {
-    $start = [Diagnostics.ProcessStartInfo]::new($Path)
-    $start.UseShellExecute = $false
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    $start.ArgumentList.Add('--check-runtime')
-    if ($ExpectFailure) { $start.Environment['ISEBERG_PSHOME'] = Join-Path $staging 'missing-powershell' }
-    $process = [Diagnostics.Process]::new()
-    $process.StartInfo = $start
-    try {
-        $process.Start() | Out-Null
-        $output = $process.StandardOutput.ReadToEndAsync()
-        $errorOutput = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(90000)) {
-            $process.Kill($true)
-            $process.WaitForExit()
-            throw 'Published runtime check timed out.'
-        }
-        $text = $output.GetAwaiter().GetResult() + $errorOutput.GetAwaiter().GetResult()
-        if ($ExpectFailure) {
-            if ($process.ExitCode -eq 0 -or $text -notmatch 'ISEBERG_PSHOME') {
-                throw "Compact distribution did not reject a missing PowerShell installation: $text"
-            }
-        }
-        elseif ($process.ExitCode -ne 0 -or $text -notmatch 'Iseberg runtime check passed:') {
-            throw "Published runtime check failed (exit $($process.ExitCode)): $text"
-        }
-        else { Write-Host $text.Trim() }
-    }
-    finally { $process.Dispose() }
-}
-
 function New-DistributionArchive([string] $Directory, [string] $Path) {
     $temporary = "$Path.tmp"
     try {
@@ -81,23 +49,20 @@ try {
     & dotnet publish $project -c Release -r $Runtime -p:PublishProfile=Compact -o $compact --verbosity minimal @versionArguments
     if ($LASTEXITCODE -ne 0) { throw "Compact publish failed with exit code $LASTEXITCODE." }
 
-    $files = @(Get-ChildItem -LiteralPath $compact -Recurse -File)
-    if ($files.Count -ne 1 -or $files[0].Name -ne $executable) {
-        $unexpected = $files | ForEach-Object { [IO.Path]::GetRelativePath($compact, $_.FullName) }
-        throw "Compact publish must contain exactly one executable. Found: $($unexpected -join ', ')"
-    }
-    Test-Runtime (Join-Path $full $executable)
-    Test-Runtime (Join-Path $compact $executable)
-    Test-Runtime (Join-Path $compact $executable) -ExpectFailure $true
-
-    $fullZip = Join-Path $destination "$name.zip"
-    $compactZip = Join-Path $destination "$name-compact.zip"
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $full
+    $fullZip = Join-Path $staging "$name.zip"
+    $compactZip = Join-Path $staging "$name-compact.zip"
     New-DistributionArchive $full $fullZip
     New-DistributionArchive $compact $compactZip
+    & (Join-Path $PSScriptRoot 'Test-Distribution.ps1') -Archive $fullZip
+    & (Join-Path $PSScriptRoot 'Test-Distribution.ps1') -Archive $compactZip -Compact
     if ((Get-Item $compactZip).Length -ge (Get-Item $fullZip).Length) {
         throw 'Compact ZIP must be smaller than the bundled PowerShell ZIP.'
     }
-    Get-Item $fullZip, $compactZip | Select-Object Name, Length
+    foreach ($archive in @($fullZip, $compactZip)) {
+        $target = Join-Path $destination ([IO.Path]::GetFileName($archive))
+        Move-Item -LiteralPath $archive -Destination $target -Force -PassThru | Select-Object Name, Length
+    }
 }
 finally {
     Pop-Location
