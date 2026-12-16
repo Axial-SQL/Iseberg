@@ -1,111 +1,110 @@
+> **Disclaimer**
+>
+> The original idea for Iseberg belongs to [Adam Driscoll](https://github.com/adamdriscoll). Thank you, Adam, for writing the [original implementation](https://github.com/adamdriscoll/iseberg) and sharing it with the community.
+>
+> This fork is a rewrite using **Astra 6.3**. I contributed **zero lines of code**. I'm just a user who wanted an improved version of Iseberg.
+
 # Iseberg
 
-A cross-platform desktop workbench inspired by PowerShell ISE, built with Avalonia, AvaloniaEdit, and PowerShell 7.6.11.
+[![Windows build and tests](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml?query=branch%3Amain)
+
+Iseberg is a desktop editor and debugger for **PowerShell 7** with the familiar layout of Windows PowerShell ISE. Write a script in the editor, run a few lines with **F8**, then inspect the results in the console below. The Commands pane lets you look up a cmdlet, fill in its parameters, and preview the command before running it.
+
+[Install on Windows](#install-a-package) · [Try a script](#your-first-script) · [Keyboard shortcuts](#keyboard-shortcuts) · [Run from source](#run-from-source) · [User guide](docs/user-guide.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/iseberg-dark.png">
-  <img alt="Iseberg running a PowerShell latency report with the Commands pane open" src="docs/images/iseberg.png">
+  <img src="docs/images/iseberg.png" alt="Iseberg showing a PowerShell script above its console output and the Sort-Object command form on the right">
 </picture>
-
-[Windows builds](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml) | [Get started](#getting-started) | [Keyboard shortcuts](#keyboard-shortcuts) | [User guide](docs/user-guide.md) | [NuGet hosting](docs/nuget-hosting.md) | [Development guide](docs/development.md)
-
-## What you can do
-
-- **Edit scripts** with syntax highlighting, folding, IntelliSense, find/replace, and built-in or custom snippets.
-- **Run PowerShell** in independent tabs with persistent variables, functions, modules, and working directories.
-- **Explore commands** through the Commands pane, command forms, and help.
-- **Debug scripts** with breakpoints, stepping, variable inspection, watches, and a call stack.
-- **Work remotely** through SSH or WSMan, including remote files and debugging.
-- **Extend the workbench** with a supported `$psISE` scripting subset, per-tab Add-ons menus, and ISE snippet-management commands.
-- **Make it your own** with themes, fonts, pane layouts, recovery copies, and keyboard navigation.
 
 ## Getting started
 
 ### Install a package
 
-Download unsigned, self-contained packages from [GitHub Releases](https://github.com/alex-bochkov/iseberg/releases), or from the **Artifacts** section of a successful **Build and test** Actions run.
+For most Windows x64 users, **choose the full build**. It includes PowerShell and the .NET runtime.
 
-| Platform | Packages | Installation |
-|---|---|---|
-| Windows x64 | MSI, ZIP | Run the MSI (administrator approval required), or extract the ZIP and launch `Iseberg.exe`. |
+1. Sign in to GitHub and open [Windows builds on main](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml?query=branch%3Amain).
+2. Choose a successful run and scroll to **Artifacts**. Download the artifact ending in `-win-x64` and extract it.
+3. Choose the installer or portable ZIP inside the extracted folder.
 
-Automated builds in this repository target Windows x64. Linux and macOS builds are available from source.
+| Package | How to use it |
+| --- | --- |
+| **MSI installer** | Run the installer with administrator approval. Start Iseberg from the Start menu or run `pwsh_ise` in a new terminal. |
+| **Portable ZIP** | Extract the inner ZIP to a folder you can write to. Keep the files together and launch `Iseberg.exe`. |
+| **Compact ZIP** | Download the separate `-win-x64-compact` artifact and extract the ZIP inside it. Requires [x64 PowerShell 7.6.11 or a later 7.6.x patch](docs/development.md#compact-single-file-distribution). |
 
-On Windows, the MSI also adds `pwsh_ise` to `PATH`. Open a new terminal after installation, then run `pwsh_ise` or `pwsh_ise "C:\Scripts\example.ps1"` from PowerShell or Command Prompt. For full ZIPs, add the extracted folder to `PATH` yourself. See [command-line launch](docs/user-guide.md#command-line-launch) for details.
+The MSI also lets you [open scripts from a terminal](docs/user-guide.md#command-line-launch). Opening a file does not run it.
 
-**Packages are not signed or notarized yet.** Windows may warn or block launch according to local security policy. See [installation and updates](docs/user-guide.md#installation-and-updates) for file associations, manual updates, and verification limits.
-
-### Run from source
-
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then run from the repository root:
-
-```powershell
-dotnet run --project src/Iseberg
-```
-
-To open a script at launch:
-
-```powershell
-dotnet run --project src/Iseberg -- ./example.ps1
-```
-
-PowerShell is included through the SDK dependency; a separate `pwsh` installation is not required when running from source or using the full distribution.
-
-Windows, Linux, and macOS are target platforms. Linux needs a graphical desktop and Avalonia's native dependencies. Native Linux/macOS desktop interaction has not yet been verified; see [platform support](docs/development.md#platform-support) for requirements and verification status.
-
-The [compact distribution](docs/development.md#compact-single-file-distribution) is a smaller, single-executable alternative that requires a compatible PowerShell installation.
+Build artifacts expire. If a download is unavailable, check [Releases](https://github.com/alex-bochkov/iseberg/releases) or [run from source](#run-from-source). Windows packages are unsigned, so your organization's software policy may restrict installation.
 
 ### Your first script
 
-1. Open a script with **Ctrl+O**, or create one with **Ctrl+N**.
-2. Press **F5** to run the script, or **F8** to run a selection or the current line.
-3. Use the console below the editor for commands and output. Each PowerShell tab keeps its own session.
-4. Set a breakpoint with **F9**, then use **F10** / **F11** to step when execution pauses.
+Press **Ctrl+N**, paste these three lines, select them all, and press **F8**.
 
-**Scripts run with your account's permissions; Iseberg is not a sandbox.** Windows execution policy is respected, and profiles are opt-in. See [execution and profiles](docs/user-guide.md#execution-and-profiles) for blocked scripts and save-before-run behavior.
+```powershell
+$limitMs = 80
+$latencyMs = 44, 92, 36, 78
+$latencyMs | Where-Object { $_ -gt $limitMs }
+```
+
+The console prints `92`, the only response time above 80 ms. Now enter `$limitMs = 40` in the console. Return to the editor, click anywhere on the last line to clear the selection, and press **F8** again. You should see `44`, `92`, and `78`.
+
+The editor and console share a PowerShell session. **Ctrl+N** opens another script in that session. **Ctrl+T** starts a separate session with its own variables, loaded modules, and working directory.
+
+> **Before running a script**, review what it does. Iseberg runs code with your account's permissions. Windows execution policy applies, and [PowerShell profiles](docs/user-guide.md#profiles) are opt-in.
+
+## Working in Iseberg
+
+- **Debug a script.** Save it, press **F9** on a line, then **F5** to run. When execution pauses, inspect [variables, watches, and the call stack](docs/user-guide.md#variables-watches-and-call-stack).
+- **Find syntax errors.** Select the error count in the status bar to jump to the next problem, even inside folded code.
+- **Work on a remote machine.** Choose **File > New Remote PowerShell Tab** to [connect over SSH or WSMan](docs/user-guide.md#remoting), edit remote files, and debug in that session.
+- **Recover unsaved work.** Iseberg keeps [recovery copies](docs/user-guide.md#unsaved-recovery) separate from saved files and checks for [external changes](docs/user-guide.md#external-changes-and-save-conflicts) before overwriting a script.
+- **Customize the editor.** Choose a [theme](docs/user-guide.md#choosing-a-theme), create [snippets](docs/user-guide.md#snippets), or add menus using the [supported subset of `$psISE`](docs/ise-compatibility.md).
 
 ## Keyboard shortcuts
 
 | Action | Shortcut |
-|---|---|
-| New / open / save script | Ctrl+N / Ctrl+O / Ctrl+S |
-| New / close PowerShell tab | Ctrl+T / Ctrl+Shift+W |
-| Run script / continue debugging | F5 |
-| Run selection, or current line | F8 |
+| --- | --- |
+| New, open, or save a script | Ctrl+N, Ctrl+O, Ctrl+S |
+| Open or close a PowerShell tab | Ctrl+T, Ctrl+Shift+W |
+| Run the script or continue debugging | F5 |
+| Run the selection or current line | F8 |
 | Stop execution | Ctrl+Break or Shift+F5 |
-| Toggle breakpoint | F9 |
-| Step over / into / out | F10 / F11 / Shift+F11 |
-| Completion / snippets | Ctrl+Space / Ctrl+J |
-| Find / replace / go to line | Ctrl+F / Ctrl+H / Ctrl+G |
-| Focus script / console | Ctrl+I / Ctrl+D |
+| Toggle a breakpoint | F9 |
+| Step over, into, or out | F10, F11, Shift+F11 |
+| Show completions or insert a snippet | Ctrl+Space, Ctrl+J |
+| Find, replace, or go to a line | Ctrl+F, Ctrl+H, Ctrl+G |
+| Focus the editor or console | Ctrl+I, Ctrl+D |
 
-On macOS, Command is also accepted for workbench shortcuts. See the [full shortcut reference](docs/user-guide.md#workbench-and-keyboard-shortcuts) for layout, printing, and additional debugger actions.
+See the [full shortcut reference](docs/user-guide.md#workbench-and-keyboard-shortcuts) for pane layouts, printing, and debugger controls.
 
-## Documentation
+## Run from source
 
-| Looking for... | Start here |
-|---|---|
-| Packages, file associations, and update checks | [Installation and updates](docs/user-guide.md#installation-and-updates) |
-| Console behavior, IntelliSense, and snippets | [User guide](docs/user-guide.md) |
-| `$psISE`, Add-ons menus, and snippet-management commands | [ISE scripting compatibility](docs/ise-compatibility.md) |
-| Profiles, execution policy, prompts, and native applications | [Execution and profiles](docs/user-guide.md#execution-and-profiles) / [Host and terminals](docs/user-guide.md#host-prompts-colors-and-native-terminals) |
-| Remote connections and remote files | [Remoting](docs/user-guide.md#remoting) |
-| Breakpoints, watches, and stepping | [Debugging](docs/user-guide.md#debugging) |
-| File encodings, session restoration, recovery, and printing | [Files and sessions](docs/user-guide.md#files-sessions-and-printing) / [Autosave](docs/user-guide.md#autosave) |
-| Themes, preferences, and accessibility | [Options and accessibility](docs/user-guide.md#options-and-accessibility) |
-| Building, testing, publishing, and VS Code setup | [Development guide](docs/development.md) |
-| Embedding the workbench or hosting PowerShell through NuGet | [NuGet hosting guide](docs/nuget-hosting.md) |
-| Engine-free editor embedding in an Avalonia 12 host | [Editor hosting guide](docs/editor-hosting.md) / [package-only Fluent example](examples/EditorHost/README.md) |
-| Modernization findings, benchmarks and rollout checks | [Engineering review](docs/engineering-review.md) |
-| Module responsibilities and design decisions | [Architecture overview](docs/architecture.md) |
+Automated packages target Windows x64. You can build the desktop app on [Windows, Linux, or macOS](docs/development.md#platform-support) with Git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+```powershell
+git clone https://github.com/alex-bochkov/iseberg.git
+cd iseberg
+dotnet run --project src/Iseberg
+```
+
+The standard build includes PowerShell. To open a script at startup, use `dotnet run --project src/Iseberg -- ./example.ps1`.
 
 ## Development
 
-Build and run the tests from the repository root:
+Run the Release build and tests from the repository root. The remoting tests need `pwsh` on `PATH` and use local named pipes.
 
 ```powershell
-dotnet build Iseberg.slnx
-dotnet test Iseberg.slnx
+dotnet build Iseberg.slnx -c Release
+dotnet test Iseberg.slnx -c Release --no-build
 ```
 
-The [development guide](docs/development.md) covers test prerequisites, full and compact distributions, runtime checks, and VS Code launch configurations.
+- [Development guide](docs/development.md) covers prerequisites, packaging, runtime checks, and release builds.
+- [Architecture](docs/architecture.md) explains how the desktop app, editor, and PowerShell engine fit together.
+- [Editor hosting](docs/editor-hosting.md) and the [sample host](examples/EditorHost/README.md) show how to embed the Avalonia editor without loading PowerShell.
+- [Workbench hosting](docs/nuget-hosting.md) covers embedding the full workbench or using its PowerShell engine in another application.
+- [Engineering review](docs/engineering-review.md) documents changes in this fork, benchmarks, and remaining validation work.
+
+## License
+
+[MIT License](LICENSE) · Copyright (c) 2026 Adam Driscoll.
