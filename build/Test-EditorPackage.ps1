@@ -30,12 +30,20 @@ Invoke-DotNet pack $editor -c Release --no-restore -o $feed --verbosity minimal
 $editorCache = Join-Path $packages 'poshtools.iseberg.editor\0.1.0-preview.1'
 if (Test-Path $editorCache) { Remove-Item -LiteralPath $editorCache -Recurse -Force }
 foreach ($project in @($tests, $hostProject)) {
+    $lockPath = Join-Path (Split-Path $project -Parent) 'packages.lock.json'
     $baseline = Get-UpstreamLock $project
-    Invoke-DotNet restore $project --force-evaluate --packages $packages --configfile (Join-Path $root 'examples\NuGet.Config') --verbosity minimal
-    if (-not $RefreshConsumerLocks -and $baseline -ne (Get-UpstreamLock $project)) {
-        throw 'Consumer upstream dependency lock changed. Review it and rerun with -RefreshConsumerLocks if intended.'
+    if (-not $RefreshConsumerLocks) { $original = [IO.File]::ReadAllBytes($lockPath) }
+    try {
+        Invoke-DotNet restore $project --force-evaluate --packages $packages --configfile (Join-Path $root 'examples/NuGet.Config') --verbosity minimal
+        if (-not $RefreshConsumerLocks -and $baseline -ne (Get-UpstreamLock $project)) {
+            throw 'Consumer upstream dependency lock changed. Review it and rerun with -RefreshConsumerLocks if intended.'
+        }
+        Invoke-DotNet restore $project --locked-mode --packages $packages --configfile (Join-Path $root 'examples/NuGet.Config') --verbosity minimal
     }
-    Invoke-DotNet restore $project --locked-mode --packages $packages --configfile (Join-Path $root 'examples\NuGet.Config') --verbosity minimal
+    finally {
+        # A fresh local nupkg can have a different hash on every machine.
+        if (-not $RefreshConsumerLocks) { [IO.File]::WriteAllBytes($lockPath, $original) }
+    }
 }
 Invoke-DotNet test $tests -c Release --no-restore --verbosity minimal --logger trx --results-directory (Join-Path $root 'TestResults\EditorPackage')
 Invoke-DotNet build $hostProject -c Release --no-restore --verbosity minimal

@@ -21,7 +21,7 @@
 
 ### Packages and file associations
 
-Download unsigned, self-contained packages from [GitHub Releases](https://github.com/adamdriscoll/iseberg/releases), or from the **Artifacts** section of a successful **Build and test** Actions run. See the [README installation table](../README.md#install-a-package) for platform packages and launch instructions.
+Download unsigned, self-contained packages from [GitHub Releases](https://github.com/alex-bochkov/iseberg/releases), or from the **Artifacts** section of a successful **Build and test** Actions run. See the [README installation table](../README.md#install-a-package) for platform packages and launch instructions.
 
 The Windows MSI installs to Program Files with a Start menu shortcut. Its feature-selection page offers `.ps1`, `.psm1`, and `.psd1` registrations independently, off by default. Selecting one adds Iseberg to **Open with** and **Default apps**; choose Iseberg there to make it the default editor. Existing defaults and Windows' protected user choices are not overwritten.
 

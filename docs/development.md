@@ -82,7 +82,7 @@ Releases use [NuGet trusted publishing](https://learn.microsoft.com/en-us/nuget/
 
 | Setting | Value |
 |---|---|
-| Repository owner | `adamdriscoll` |
+| Repository owner | `alex-bochkov` |
 | Repository | `iseberg` |
 | Workflow file | `release.yml` (filename only, not `.github/workflows/release.yml`) |
 | Environment | Leave empty; the publishing job does not use a GitHub Actions environment |
