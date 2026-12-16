@@ -21,7 +21,7 @@ internal static class RuntimeCheck
             'iseberg-runtime-ok'
             """);
         if (output.Any(entry => entry.Kind == OutputKind.Error) ||
-            !output.Any(entry => entry.Text.Contains("iseberg-runtime-ok", StringComparison.Ordinal)))
+            !output.Any(entry => entry.Kind == OutputKind.Output && entry.Text.Trim() == "iseberg-runtime-ok"))
             throw new InvalidOperationException("PowerShell runtime check failed: " + string.Concat(output.Select(entry => entry.Text)));
         var commands = await session.GetCommandsAsync();
         if (!commands.Any(command => command.Name == "Get-Process"))

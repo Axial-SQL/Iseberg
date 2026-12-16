@@ -9,8 +9,8 @@ public sealed record ReleaseUpdate(string Version, Uri ReleaseUri, Uri DownloadU
 
 public sealed class ReleaseUpdateChecker(HttpClient client)
 {
-    public const string RepositoryUrl = "https://github.com/adamdriscoll/iseberg";
-    public static Uri LatestReleaseApi { get; } = new("https://api.github.com/repos/adamdriscoll/iseberg/releases/latest");
+    public const string RepositoryUrl = "https://github.com/alex-bochkov/iseberg";
+    public static Uri LatestReleaseApi { get; } = new("https://api.github.com/repos/alex-bochkov/iseberg/releases/latest");
 
     public async Task<ReleaseUpdate?> CheckAsync(string currentVersion, string runtime, CancellationToken cancellationToken = default)
     {

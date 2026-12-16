@@ -35,8 +35,8 @@ public sealed class ReleaseUpdateTests
         var update = await new ReleaseUpdateChecker(client).CheckAsync("1.0.0", runtime);
         Assert.NotNull(update);
         Assert.True(update.HasPackage);
-        Assert.Equal($"https://github.com/adamdriscoll/iseberg/releases/download/v2.0.0/{name}", update.DownloadUri.AbsoluteUri);
-        Assert.Equal("https://github.com/adamdriscoll/iseberg/releases/tag/v2.0.0", update.ReleaseUri.AbsoluteUri);
+        Assert.Equal($"https://github.com/alex-bochkov/iseberg/releases/download/v2.0.0/{name}", update.DownloadUri.AbsoluteUri);
+        Assert.Equal("https://github.com/alex-bochkov/iseberg/releases/tag/v2.0.0", update.ReleaseUri.AbsoluteUri);
     }
 
     [Theory]
@@ -121,7 +121,7 @@ public sealed class ReleaseUpdateTests
     {
         using var client = new HttpClient(new UpdateHttpHandler((request, _) =>
         {
-            Assert.Equal(ReleaseUpdateChecker.LatestReleaseApi, request.RequestUri);
+            Assert.Equal(new Uri("https://api.github.com/repos/alex-bochkov/iseberg/releases/latest"), request.RequestUri);
             Assert.Equal("Iseberg/1.0.0", request.Headers.UserAgent.ToString());
             Assert.Contains(request.Headers.Accept, item => item.MediaType == "application/vnd.github+json");
             Assert.Equal("2022-11-28", request.Headers.GetValues("X-GitHub-Api-Version").Single());

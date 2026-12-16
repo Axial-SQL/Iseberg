@@ -7,8 +7,8 @@
     <Deterministic>true</Deterministic>
     <Authors>Adam Driscoll</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/adamdriscoll/iseberg</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/adamdriscoll/iseberg</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/alex-bochkov/iseberg</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/alex-bochkov/iseberg</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>nuget-hosting.md</PackageReadmeFile>
     <IsebergCompact Condition="'$(PublishProfile)' == 'Compact'">true</IsebergCompact>
