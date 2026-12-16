@@ -1,0 +1,110 @@
+name: Publish Iseberg 0.1.0 for Windows
+on:
+  push:
+    branches: ['release/windows-0.1.0']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-v0.1.0
+  cancel-in-progress: false
+
+env:
+  RELEASE_COMMIT: d804f95a16bbf09c682df02397e7861453726c68
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+  POWERSHELL_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  windows:
+    if: github.repository == 'alex-bochkov/iseberg'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [full, compact]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Package and validate the MSI and portable ZIP
+        if: matrix.build == 'full'
+        shell: pwsh
+        run: ./packaging/Package.ps1 -Runtime win-x64 -Version 0.1.0
+      - name: Resolve PowerShell for compact runtime checks
+        if: matrix.build == 'compact'
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+              try {
+                  ./build/Install-TestPowerShell.ps1 -Runtime win-x64
+                  break
+              } catch {
+                  if ($attempt -eq 3) { throw }
+                  Start-Sleep -Seconds 10
+              }
+          }
+      - name: Package and validate the compact ZIP
+        if: matrix.build == 'compact'
+        shell: pwsh
+        run: ./build/Publish.ps1 -Runtime win-x64 -Version 0.1.0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.build }}
+          path: |
+            publish/artifacts/win-x64/Iseberg-0.1.0-win-x64.msi
+            publish/artifacts/win-x64/Iseberg-0.1.0-win-x64.zip
+            publish/Iseberg-0.1.0-win-x64-compact.zip
+          if-no-files-found: error
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*
+          path: artifacts
+      - name: Publish verified Windows binaries on the tested main commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=()
+          for name in Iseberg-0.1.0-win-x64.{msi,zip} Iseberg-0.1.0-win-x64-compact.zip; do
+            mapfile -t matches < <(find artifacts -type f -name "$name")
+            [[ ${#matches[@]} == 1 && -s "${matches[0]}" ]]
+            files+=("${matches[0]}")
+          done
+          sha256sum "${files[@]}"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$RELEASE_COMMIT"
+          test "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v0.1.0" --jq 'length')" = 0
+          cat > notes.md <<'NOTES'
+          Iseberg is a desktop editor and debugger for PowerShell 7. This is the first Windows x64 release of this fork. Thanks to [Adam Driscoll](https://github.com/adamdriscoll/iseberg) for the original Iseberg.
+
+          ## Windows downloads
+
+          - **MSI installer** - Recommended for most users. Includes PowerShell and the .NET runtime.
+          - **Portable ZIP** - Includes the same runtime. Extract the entire archive and launch Iseberg.exe.
+          - **Compact ZIP** - Requires x64 PowerShell 7.6.11 or a newer 7.6.x patch.
+
+          These packages are unsigned. Save your work and close Iseberg before upgrading.
+
+          ## Editor fixes
+
+          - Switching tabs preserves the visible line, horizontal position, selection, caret and collapsed sections, including when word wrap is on.
+          - Multiline `<# ... #>` comments can now be collapsed.
+          - Script scrollbars stay expanded when needed, with larger handles for long files.
+
+          [User guide](https://github.com/alex-bochkov/iseberg/blob/v0.1.0/docs/user-guide.md) · [Editor fixes in #14](https://github.com/alex-bochkov/iseberg/pull/14)
+          NOTES
+          gh release create v0.1.0 "${files[@]}" --target "$RELEASE_COMMIT" --title "Iseberg 0.1.0" --notes-file notes.md --latest
