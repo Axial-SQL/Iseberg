@@ -4,7 +4,7 @@
 >
 > **About this fork**
 >
-> As an Iseberg user, I wanted a faster, more reliable editor. I described the improvements I had in mind, and **Astra 6.3** handled the rewrite. I didn't write a single line of code.
+> I'm simply an Iseberg user with a few ideas and a lot of curiosity. I described the changes I had in mind, and **Astra 6.3** handled the rewrite. I didn't write a single line of code. 
 
 # Iseberg
 
