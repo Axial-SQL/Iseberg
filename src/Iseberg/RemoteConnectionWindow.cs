@@ -10,6 +10,7 @@ public sealed class RemoteConnectionWindow : Window
 {
     public RemoteConnectionWindow()
     {
+        ClassicDialog.Apply(this);
         Title = UiText.Get("NewRemoteSession").Replace("_", "");
         Width = 480;
         SizeToContent = SizeToContent.Height;
@@ -19,7 +20,7 @@ public sealed class RemoteConnectionWindow : Window
         var transport = new ComboBox { Name = "RemoteTransport", ItemsSource = new[] { "SSH", "WSMan" }, SelectedIndex = 0 };
         var address = new TextBox { Name = "RemoteAddress" };
         var user = new TextBox { Name = "RemoteUser" };
-        var password = new TextBox { Name = "RemotePassword", PasswordChar = '*' };
+        var password = new TextBox { Name = "RemotePassword", IsUndoEnabled = false, PasswordChar = '*' };
         var key = new TextBox { Name = "RemoteKey" };
         var port = new TextBox { Name = "RemotePort", Text = "22" };
         var subsystem = new TextBox { Name = "RemoteSubsystem", Text = "powershell" };
@@ -39,11 +40,13 @@ public sealed class RemoteConnectionWindow : Window
         Field("RemoteSubsystem", subsystem);
         Field("RemotePassword", password);
         password.IsEnabled = false;
+        Closed += (_, _) => password.Text = "";
         transport.SelectionChanged += (_, _) =>
         {
             var ssh = transport.SelectedIndex == 0;
             port.IsEnabled = key.IsEnabled = subsystem.IsEnabled = ssh;
             password.IsEnabled = !ssh;
+            if (ssh) password.Text = "";
         };
         body.Children.Add(new TextBlock { Text = UiText.Get("RemoteConnectionHint"), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         body.Children.Add(error);
@@ -66,8 +69,11 @@ public sealed class RemoteConnectionWindow : Window
                 }
                 else
                 {
-                    if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                    if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+                        uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
                         throw new ArgumentException(UiText.Get("RemoteUriInvalid"));
+                    if (!string.IsNullOrEmpty(password.Text) && string.IsNullOrWhiteSpace(user.Text))
+                        throw new ArgumentException("Enter the user name for this password.");
                     PSCredential? credential = null;
                     if (!string.IsNullOrWhiteSpace(user.Text))
                     {

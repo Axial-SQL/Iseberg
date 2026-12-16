@@ -6,6 +6,9 @@ namespace Iseberg.Core;
 
 public sealed class ScriptFile : INotifyPropertyChanged
 {
+    // Serialize the version check and rename across tabs and embedded workbenches. Fixed stripes
+    // avoid retaining a lock (or a script name) for every file opened during the process lifetime.
+    private static readonly SemaphoreSlim[] SaveGates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
     private string text = "";
     private string savedText = "";
     private string? path;
@@ -57,7 +60,7 @@ public sealed class ScriptFile : INotifyPropertyChanged
     public static Task<ScriptFile> OpenAsync(string filePath) => OpenAsync(filePath, null);
 
     public static async Task<ScriptFile> OpenAsync(string filePath, ScriptEncoding? choice = null) =>
-        FromBytes(filePath, await File.ReadAllBytesAsync(filePath), choice);
+        FromBytes(filePath, await File.ReadAllBytesAsync(filePath).ConfigureAwait(false), choice);
 
     public static ScriptFile FromBytes(string filePath, byte[] bytes, ScriptEncoding? choice = null)
     {
@@ -110,11 +113,35 @@ public sealed class ScriptFile : INotifyPropertyChanged
         var fullPath = System.IO.Path.GetFullPath(filePath);
         var snapshot = Text;
         var snapshotEncoding = encodingChoice;
-        var bytes = Encode(snapshot, snapshotEncoding);
+        var bytes = snapshot.Length < 65536 ? Encode(snapshot, snapshotEncoding) :
+            await Task.Run(() => Encode(snapshot, snapshotEncoding));
+        var version = await CommitAsync(fullPath, bytes, expectedVersion);
+        path = fullPath;
+        savedText = snapshot;
+        savedEncodingChoice = snapshotEncoding;
+        detachedDraft = false;
+        SavedVersion = version;
+        Changed(nameof(Path));
+        Changed(nameof(Name));
+        Changed(nameof(Title));
+        Changed(nameof(IsDirty));
+        Changed(nameof(SavedVersion));
+        Changed(nameof(SavedEncodingChoice));
+    }
+
+    private static async Task<string> CommitAsync(string fullPath, byte[] bytes, string? expectedVersion)
+    {
         var temporary = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var gate = SaveGates[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(fullPath) % SaveGates.Length];
+        var created = false;
+        await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await File.WriteAllBytesAsync(temporary, bytes);
+            await using (var stream = PrivateFile.Create(temporary))
+            {
+                created = true;
+                await stream.WriteAsync(bytes).ConfigureAwait(false);
+            }
             // Deny byte writers while checking/replacing, but allow our atomic rename on Windows.
             await using var current = OpenVersionStream(fullPath);
             var actualVersion = current is null ? null : Convert.ToHexString(await SHA256.HashDataAsync(current));
@@ -128,21 +155,12 @@ public sealed class ScriptFile : INotifyPropertyChanged
             }
             else
                 File.Move(temporary, fullPath);
-            path = fullPath;
-            savedText = snapshot;
-            savedEncodingChoice = snapshotEncoding;
-            detachedDraft = false;
-            SavedVersion = GetVersion(bytes);
-            Changed(nameof(Path));
-            Changed(nameof(Name));
-            Changed(nameof(Title));
-            Changed(nameof(IsDirty));
-            Changed(nameof(SavedVersion));
-            Changed(nameof(SavedEncodingChoice));
+            return GetVersion(bytes);
         }
         finally
         {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            gate.Release();
+            if (created) File.Delete(temporary);
         }
     }
 
@@ -162,7 +180,12 @@ public sealed class ScriptFile : INotifyPropertyChanged
     internal static byte[] Encode(string snapshot, ScriptEncoding choice)
     {
         var encoding = choice.CreateEncoding();
-        return encoding.GetPreamble().Concat(encoding.GetBytes(snapshot)).ToArray();
+        var preamble = encoding.Preamble;
+        if (preamble.IsEmpty) return encoding.GetBytes(snapshot);
+        var bytes = new byte[checked(preamble.Length + encoding.GetByteCount(snapshot))];
+        preamble.CopyTo(bytes);
+        encoding.GetBytes(snapshot.AsSpan(), bytes.AsSpan(preamble.Length));
+        return bytes;
     }
 
     internal void MarkRemoteSaved(string savedPath, string snapshot, ScriptEncoding snapshotEncoding,

@@ -187,7 +187,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         autoSaveTimer = new DispatcherTimer();
         autoSaveTimer.Tick += (_, _) =>
         {
-            if (autoSaving || closingInProgress) return;
+            if (autoSaving || closingInProgress || fileOperations.Count > 0 || windowClosed) return;
             autoSaveTask = AutoSaveAsync();
         };
         persistenceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -270,14 +270,22 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             await ReportErrorAsync(UiText.Get("RestoreWorkbenchFailed"), exception);
         }
         if (Workbench.Sessions.Count == 0 && hostingOptions.CreateInitialSession) await NewSessionAsync();
-        if (hostingOptions.EnablePersistence) await RecoverScriptsAsync();
-        foreach (var path in startupFiles)
-            if (!path.StartsWith("--", StringComparison.Ordinal))
-                await OpenFileAsync(path);
+        if (hostingOptions.EnablePersistence)
+        {
+            if (managesWindow) await GuardAsync(RecoverScriptsAsync);
+            else await RecoverScriptsAsync();
+        }
+        foreach (var path in startupFiles.Where(path => !path.StartsWith("--", StringComparison.Ordinal)))
+        {
+            if (managesWindow) await GuardAsync(() => OpenFileAsync(path));
+            else await OpenFileAsync(path);
+        }
         ObjectDisposedException.ThrowIf(windowClosed, this);
         outputTimer.Start();
         if (hostingOptions.EnablePersistence) persistenceTimer.Start();
-        await SaveWorkbenchAsync();
+        if (managesWindow) await GuardAsync(() => SaveWorkbenchAsync());
+        else await SaveWorkbenchAsync();
+        ObjectDisposedException.ThrowIf(windowClosed, this);
         IsEnabled = true;
         if (hostingOptions.ShowScriptPane) ScriptEditor.TextArea.Focus();
         else FocusConsoleInput();
@@ -701,6 +709,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         var file = existing is null ? await ReadFileAsync(session, fullPath, remote: false) : existing.File;
         if (file is null) return;
         if (windowClosed || closingInProgress) throw new InvalidOperationException("The workbench closed while reading the file.");
+        if (!Workbench.Sessions.Contains(session)) throw new InvalidOperationException("The PowerShell tab was closed while opening the file.");
+        existing = session.Files.FirstOrDefault(tab => !tab.File.IsRemote && SameScript(tab.File.Path, fullPath));
         var tab = existing ?? new ScriptTab(file);
         if (existing is null)
         {
@@ -709,14 +719,17 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             session.Files.Add(tab);
         }
         session.SelectedFile = tab;
-        DisplayFile();
+        if (Workbench.SelectedSession == session) DisplayFile();
         RememberFile(fullPath);
         if (initialized && !restoringWorkbench) await SaveWorkbenchAsync();
     }
 
-    private async Task<bool> SaveFileAsync(ScriptTab tab, bool saveAs = false, string? targetPath = null)
+    private Task<bool> SaveFileAsync(ScriptTab tab, bool saveAs = false, string? targetPath = null) =>
+        WithFileOperationAsync(tab, () => SaveCoreAsync(tab, saveAs, targetPath));
+
+    private async Task<bool> SaveCoreAsync(ScriptTab tab, bool saveAs, string? targetPath)
     {
-        var owner = Workbench.Sessions.First(s => s.Files.Contains(tab));
+        var owner = DocumentOwner(tab);
         if (tab.File.IsRemote || tab.File.Path is null && owner.Engine.IsRemote)
         {
             var previousRemotePath = tab.File.Path;
@@ -725,8 +738,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 remotePath = await Dialogs.AskAsync(HostWindow, UiText.Get("SaveRemoteFile"), UiText.Get("RemoteFilePath"), remotePath ?? "");
             if (remotePath is null) return false;
             if (!await SaveWithConflictCheckAsync(owner, tab, remotePath, remote: true)) return false;
-            await autoSaveTask;
-            RemoveRecovery(tab.RecoveryId);
+            await UpdateRecoveryAfterSaveAsync(owner, tab);
             if (previousRemotePath is not null && !string.Equals(previousRemotePath, tab.File.Path, StringComparison.Ordinal))
                 await owner.Engine.SetBreakpointsAsync(previousRemotePath, []);
             await owner.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
@@ -749,10 +761,10 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             if (result is null) return false;
             path = result.TryGetLocalPath() ?? throw new IOException("Only local script files are supported.");
         }
+        path = Path.GetFullPath(path);
         var previousPath = tab.File.Path;
         if (!await SaveWithConflictCheckAsync(owner, tab, path, remote: false)) return false;
-        await autoSaveTask;
-        RemoveRecovery(tab.RecoveryId);
+        await UpdateRecoveryAfterSaveAsync(owner, tab);
         if (FileInCurrentRunspace(owner, tab) && (owner.Engine.State == SessionState.Ready || owner.Engine.IsDebuggerPaused))
         {
             if (previousPath is not null && !SameScript(previousPath, tab.File.Path))
@@ -788,6 +800,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
 
     private async Task<bool> ConfirmSaveAsync(ScriptTab tab)
     {
+        if (fileOperations.Contains(tab)) throw new InvalidOperationException("Wait for the save or reload to finish before closing.");
         if (!tab.File.IsDirty) return true;
         var result = await Dialogs.ChooseAsync(HostWindow, "Save changes", $"Save changes to {tab.File.Name}?", "Save", "Don't Save", "Cancel");
         if (result == "Don't Save") return true;
@@ -801,9 +814,15 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         if (session.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt)
             throw new InvalidOperationException("Stop execution before closing a script.");
         if (!await ConfirmSaveAsync(tab)) return false;
+        var closingText = tab.File.Text;
+        var closingEncoding = tab.File.EncodingChoice;
         await autoSaveTask;
-        RemoveRecovery(tab.RecoveryId);
         if (tab.File.Path is not null && FileInCurrentRunspace(session, tab)) await session.Engine.SetBreakpointsAsync(tab.File.Path, []);
+        if (tab.File.Text != closingText || tab.File.EncodingChoice != closingEncoding || fileOperations.Contains(tab))
+            throw new InvalidOperationException("The document changed while closing. Check your changes and try again.");
+        RemoveRecovery(tab.RecoveryId);
+        notifiedFileVersions.Remove(tab.RecoveryId);
+        Scripting.Tab(session).Forget(tab);
         session.Files.Remove(tab);
         await RefreshDebuggerAsync(session, reconcile: true);
         if (session.SelectedFile == tab) session.SelectedFile = session.Files.LastOrDefault();
@@ -834,13 +853,24 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 return false;
             await session.Engine.StopAsync();
         }
-        foreach (var file in session.Files)
+        var confirmed = new List<(ScriptTab Tab, string Text, ScriptEncoding Encoding)>();
+        foreach (var file in session.Files.ToArray())
+        {
             if (!await ConfirmSaveAsync(file)) return false;
+            confirmed.Add((file, file.File.Text, file.File.EncodingChoice));
+        }
         if (session.Engine.State == SessionState.Ready)
             await RefreshDebuggerAsync(session, reconcile: true);
         await SaveDebuggerSettingsAsync(session);
         await autoSaveTask;
-        foreach (var file in session.Files) RemoveRecovery(file.RecoveryId);
+        if (session.Files.Count != confirmed.Count || confirmed.Any(item => !session.Files.Contains(item.Tab) ||
+            item.Tab.File.Text != item.Text || item.Tab.File.EncodingChoice != item.Encoding || fileOperations.Contains(item.Tab)))
+            throw new InvalidOperationException("Documents changed while closing. Review them before closing the tab.");
+        foreach (var file in session.Files)
+        {
+            RemoveRecovery(file.RecoveryId);
+            notifiedFileVersions.Remove(file.RecoveryId);
+        }
         await session.Engine.DisposeAsync();
         Workbench.Sessions.Remove(session);
         if (Workbench.SelectedSession == session) Workbench.SelectedSession = Workbench.Sessions.LastOrDefault();
@@ -854,6 +884,9 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         var session = displayedSession;
         var file = displayedFile;
         if (session is null || file is null) return;
+        var runspaceId = session.Engine.RunspaceId;
+        if (file.File.IsRemote && !FileInCurrentRunspace(session, file))
+            throw new InvalidOperationException("Reopen this script in its remote connection before running it.");
         if (selection)
         {
             var text = ScriptEditorControl.CaptureText(EditorTextScope.SelectionOrCurrentLine).Text;
@@ -863,8 +896,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         }
         else
         {
-            if (file.File.IsRemote && !FileInCurrentRunspace(session, file))
-                throw new InvalidOperationException("Reopen this script in its remote connection before running it.");
             if (session.Engine.IsRemote && file.File.Path is not null && !file.File.IsRemote)
                 throw new InvalidOperationException("Open or save the script on the remote machine before running a named script. F8 can run local text remotely.");
             if (settings.PromptToSaveBeforeRun && file.File.IsDirty)
@@ -889,6 +920,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                     tab.AcknowledgeBreakpointLines();
                 }
             }
+            if (file.File.Path is not null) await VerifyRunTargetAsync(session, file, runspaceId);
             await session.Engine.ExecuteAsync(file.File.Text, file.File.Path);
         }
         await RefreshDebuggerAsync(session, reconcile: true);
@@ -1175,7 +1207,15 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         recovering = true;
         try
         {
-            var scripts = await recovery.ReadAsync();
+            var unreadable = new List<string>();
+            var scripts = await recovery.ReadAsync((path, error) =>
+            {
+                unreadable.Add(Path.GetFileName(path));
+                System.Diagnostics.Trace.TraceWarning("Could not read recovery record {0}: {1}", path, error.GetType().Name);
+            });
+            if (unreadable.Count > 0)
+                await ReportErrorAsync("Script recovery", new InvalidDataException(
+                    $"Left {unreadable.Count} unreadable recovery file(s) on disk. " + string.Join(", ", unreadable.Take(3))));
             if (scripts.Count == 0 || Workbench.SelectedSession is not { } session) return;
             var answer = await Dialogs.ChooseAsync(HostWindow, "Recover scripts", $"Recover {scripts.Count} autosaved script(s) from a previous session?",
                 "Recover", "Discard", "Cancel");
@@ -1203,7 +1243,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             DisplaySession();
             DisplayFile();
         }
-        finally { recovering = false; }
+        finally { restoredRecoveryTargets.Clear(); recovering = false; }
     }
 
     private async Task AutoSaveAsync()
@@ -1213,9 +1253,15 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         {
             await GuardAsync(async () =>
             {
+                List<Exception>? failures = null;
                 foreach (var session in Workbench.Sessions.ToArray())
                     foreach (var tab in session.Files.ToArray())
-                        await recovery.SaveAsync(tab.RecoveryId, tab.File, session.Name);
+                    {
+                        try { await recovery.SaveAsync(tab.RecoveryId, tab.File, session.Name); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                        { (failures ??= []).Add(error); }
+                    }
+                if (failures is not null) throw new AggregateException("Some recovery copies could not be saved.", failures);
             });
         }
         finally { autoSaving = false; }
@@ -1597,7 +1643,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         var snapshot = settings.Copy();
         snapshot.HelpView = preferences.Copy();
         snapshot.Normalize();
-        if (hostingOptions.EnablePersistence) await snapshot.SaveAsync(settingsFilePath);
+        await SaveSettingsAsync(snapshot);
         settings = snapshot;
     }
 
@@ -1747,7 +1793,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             updated.Geometry = settings.Copy().Geometry;
             updated.DebuggerSessions = settings.Copy().DebuggerSessions;
             updated.Normalize();
-            if (hostingOptions.EnablePersistence) await updated.SaveAsync(settingsFilePath);
+            await SaveSettingsAsync(updated);
             settings = updated;
             ApplySettings();
             PopulateRecentMenu();
@@ -1836,7 +1882,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     internal async Task GuardAsync(Func<Task> action)
     {
         try { await action(); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or RuntimeException or JsonException or NotSupportedException or System.Text.DecoderFallbackException or System.Xml.XmlException or AggregateException)
+        catch (OperationCanceledException) when (windowClosed || windowCancellation.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or RuntimeException or JsonException or NotSupportedException or System.Text.DecoderFallbackException or System.Xml.XmlException or AggregateException or OperationCanceledException or System.ComponentModel.Win32Exception)
         {
             await ReportErrorAsync("Operation failed", exception);
         }

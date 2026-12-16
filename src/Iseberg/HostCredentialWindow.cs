@@ -30,7 +30,7 @@ public sealed class HostCredentialWindow : Window
         };
         var password = new TextBox
         {
-            Name = "CredentialPassword", PasswordChar = '*',
+            Name = "CredentialPassword", IsUndoEnabled = false, PasswordChar = '*',
             MinHeight = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetName(user, "User name");

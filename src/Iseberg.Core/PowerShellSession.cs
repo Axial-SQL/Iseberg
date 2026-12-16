@@ -1,6 +1,7 @@
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 using System.Security;
+using Language = System.Management.Automation.Language;
 
 namespace Iseberg.Core;
 
@@ -19,7 +20,9 @@ public sealed partial class PowerShellSession : IAsyncDisposable
     private ShowCommandRequest? pendingShowCommand;
     private CommandErrorRequest? pendingCommandError;
     private DebuggerResumeAction resumeAction;
-    private bool disposed;
+    private volatile bool disposed;
+    private volatile bool disposing;
+    private readonly CancellationTokenSource queryLifetime = new();
     private Task? disposalTask;
     private bool stopRequested;
     private object? iseObjectModel;
@@ -101,7 +104,7 @@ public sealed partial class PowerShellSession : IAsyncDisposable
         if (!gate.Wait(0)) throw new InvalidOperationException("Configure the ISE object model before executing commands.");
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(disposing || disposed, this);
             if (State is not (SessionState.Starting or SessionState.Ready))
                 throw new InvalidOperationException("Configure the ISE object model before executing commands.");
             iseObjectModel = model;
@@ -117,7 +120,7 @@ public sealed partial class PowerShellSession : IAsyncDisposable
         await gate.WaitAsync();
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(disposing || disposed, this);
             if (State != SessionState.Starting || runspace.RunspaceStateInfo.State != RunspaceState.BeforeOpen)
                 throw new InvalidOperationException("This PowerShell tab has already been initialized.");
             await Task.Run(() =>
@@ -161,7 +164,7 @@ public sealed partial class PowerShellSession : IAsyncDisposable
         try
         {
             EnsureReady();
-            lock (sync) stopRequested = false;
+            BeginOperation();
             started = true;
             SetState(SessionState.Running);
             Output?.Invoke(new(Prompt + (filePath ?? script) + Environment.NewLine, OutputKind.Command, Prompt.Length));
@@ -182,7 +185,7 @@ public sealed partial class PowerShellSession : IAsyncDisposable
                     else if (filePath is null)
                         shell.AddScript(script, useLocalScope: false);
                     else
-                        shell.AddScript(". '" + filePath.Replace("'", "''") + "'", useLocalScope: false);
+                        shell.AddScript(". '" + Language.CodeGeneration.EscapeSingleQuotedStringContent(filePath) + "'", useLocalScope: false);
                     shell.AddCommand("Out-Default");
                     using var output = new PSDataCollection<PSObject>();
                     IAsyncResult invocation;
@@ -212,8 +215,8 @@ public sealed partial class PowerShellSession : IAsyncDisposable
         }
         finally
         {
-            if (started && !disposed) SetState(SessionState.Ready);
-            gate.Release();
+            try { if (started && !disposing) SetState(SessionState.Ready); }
+            finally { gate.Release(); }
         }
     }
 
@@ -222,6 +225,7 @@ public sealed partial class PowerShellSession : IAsyncDisposable
     {
         lock (sync)
         {
+            if (disposed) return Task.CompletedTask;
             stopRequested = true;
             pendingInput?.Response.TrySetCanceled();
             pendingCredential?.Response.TrySetCanceled();
@@ -347,6 +351,8 @@ public sealed partial class PowerShellSession : IAsyncDisposable
         try
         {
             EnsureReady();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, queryLifetime.Token);
+            cancellationToken = linked.Token;
             return await Task.Run(() =>
             {
                 using var shell = CreateShell();
@@ -361,9 +367,11 @@ public sealed partial class PowerShellSession : IAsyncDisposable
                     cancellationToken.ThrowIfCancellationRequested();
                     return result;
                 }
-                catch (PipelineStoppedException) when (cancellationToken.IsCancellationRequested)
+                catch (Exception error) when (cancellationToken.IsCancellationRequested &&
+                    error is RuntimeException or InvalidOperationException)
                 {
-                    throw new OperationCanceledException(cancellationToken);
+                    // A stopped Invoke can also report HadErrors with an empty error stream.
+                    throw new OperationCanceledException("PowerShell query canceled.", error, cancellationToken);
                 }
                 finally { debugger.SetDebugMode(debugMode); }
             });
@@ -385,9 +393,18 @@ public sealed partial class PowerShellSession : IAsyncDisposable
             throw new InvalidOperationException(string.Join(Environment.NewLine, shell.Streams.Error.Select(e => e.ToString())));
     }
 
+    private void BeginOperation()
+    {
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposing || disposed, this);
+            stopRequested = false;
+        }
+    }
+
     private void EnsureReady()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(disposing || disposed, this);
         if (State != SessionState.Ready)
             throw new InvalidOperationException("The PowerShell tab is not ready.");
     }
@@ -586,19 +603,35 @@ public sealed partial class PowerShellSession : IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
-        await StopAsync();
-        await gate.WaitAsync();
+        disposing = true;
+        // Queries can own the runspace gate without an active script. Cancel them too.
+        var canceled = queryLifetime.CancelAsync();
         try
         {
-            if (disposed) return;
-            disposed = true;
-            if (pushedRunspace is not null) PopRunspace();
-            if (localRunspace.Debugger is { } debugger) debugger.DebuggerStop -= OnDebuggerStop;
-            await Task.Run(localRunspace.Dispose);
-            iseObjectModel = null;
-            debuggerWake.Dispose();
-            SetState(SessionState.Disposed);
+            await StopAsync();
+            await canceled;
         }
-        finally { gate.Release(); }
+        finally
+        {
+            await gate.WaitAsync();
+            try
+            {
+                lock (sync) disposed = true;
+                try
+                {
+                    if (pushedRunspace is not null) PopRunspace();
+                    if (localRunspace.Debugger is { } debugger) debugger.DebuggerStop -= OnDebuggerStop;
+                }
+                finally { await Task.Run(localRunspace.Dispose); }
+            }
+            finally
+            {
+                iseObjectModel = null;
+                queryLifetime.Dispose();
+                debuggerWake.Dispose();
+                try { SetState(SessionState.Disposed); }
+                finally { gate.Release(); }
+            }
+        }
     }
 }

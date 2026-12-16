@@ -14,7 +14,7 @@ public sealed class WorkbenchState
     public void Validate()
     {
         if (Version != 1 || Sessions is null ||
-            Sessions.Any(session => session is null || !session.Name.StartsWith("PowerShell ", StringComparison.Ordinal) ||
+            Sessions.Any(session => session is null || string.IsNullOrWhiteSpace(session.Name) || !session.Name.StartsWith("PowerShell ", StringComparison.Ordinal) ||
                 !int.TryParse(session.Name["PowerShell ".Length..], out var number) || number <= 0 ||
                 session.Documents is null || session.Documents.Any(document => document is null ||
                     string.IsNullOrWhiteSpace(document.Name) || document.CaretOffset < 0 || document.Encoding is null ||
@@ -72,17 +72,7 @@ public sealed class WorkbenchStateStore(string? path = null)
     public async Task SaveAsync(WorkbenchState state)
     {
         state.Validate();
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        var temporary = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var stream = new FileStream(temporary, options))
-                await JsonSerializer.SerializeAsync(stream, state, new JsonSerializerOptions { WriteIndented = true });
-            File.Move(temporary, Path, overwrite: true);
-        }
-        finally { File.Delete(temporary); }
+        await PrivateFile.WriteJsonAsync(Path, state, indent: true);
     }
 }
 
