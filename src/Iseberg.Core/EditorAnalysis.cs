@@ -69,9 +69,11 @@ public static class EditorAnalysis
         }
     }
 
+    public static bool IsCompletionTrigger(char character) => character is '\\' or '/' or '$' or '-' or ':' or '.' or '[' or ' ';
+
     public static IReadOnlySet<CompletionResultType>? CompletionFilter(string text, int caret)
     {
-        if (caret < 1 || caret > text.Length) return null;
+        if (caret < 1 || caret > text.Length || !IsCompletionTrigger(text[caret - 1])) return null;
         Parser.ParseInput(text, out var tokens, out _);
         var current = TokenAtCaret(tokens, caret);
         var inString = current?.Kind is TokenKind.StringLiteral or TokenKind.StringExpandable or TokenKind.HereStringLiteral or TokenKind.HereStringExpandable;

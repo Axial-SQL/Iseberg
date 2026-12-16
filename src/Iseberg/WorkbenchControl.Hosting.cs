@@ -19,7 +19,7 @@ public sealed partial class WorkbenchControl
     private Window? hostWindow;
     private Task? initializationTask;
     private Task? disposalTask;
-    private readonly Dictionary<SessionModel, (Action Clear, Action<ProgressUpdate> Progress)> sessionUiHandlers = [];
+    private readonly Dictionary<SessionModel, Action<ProgressUpdate>> sessionUiHandlers = [];
 
     private Window HostWindow => hostWindow ?? TopLevel.GetTopLevel(this) as Window
         ?? throw new InvalidOperationException("Attach the workbench to an Avalonia Window before using dialog or platform operations.");
@@ -211,7 +211,6 @@ public sealed partial class WorkbenchControl
     {
         windowClosed = true;
         IsEnabled = false;
-        ++commandRequestVersion;
         windowCancellation.Cancel();
         outputTimer.Stop(); autoSaveTimer.Stop(); completionTimer.Stop(); persistenceTimer.Stop();
         Completion?.Close();
@@ -297,8 +296,7 @@ public sealed partial class WorkbenchControl
     private void DetachSessionUi(SessionModel session)
     {
         if (!sessionUiHandlers.Remove(session, out var handlers)) return;
-        session.Engine.ConsoleCleared -= handlers.Clear;
-        session.Engine.ProgressChanged -= handlers.Progress;
+        session.Engine.ProgressChanged -= handlers;
     }
 
     internal void HandleHostKeyDown(KeyEventArgs args) => OnWindowKeyDown(this, args);

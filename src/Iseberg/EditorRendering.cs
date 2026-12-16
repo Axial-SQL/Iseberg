@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
@@ -11,22 +12,42 @@ using System.Text.RegularExpressions;
 
 namespace Iseberg;
 
+internal static class VisibleRanges
+{
+    // Tokens and transcript spans are ordered. Keep the token immediately before
+    // the viewport for contextual classification (for example a function name).
+    internal static int FirstAfter<T>(IReadOnlyList<T> items, int offset, Func<T, int> end)
+    {
+        int lo = 0, hi = items.Count;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (end(items[mid]) <= offset) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    internal static int FirstToken(Token[] tokens, int offset) =>
+        FirstAfter(tokens, offset, static t => t.Extent.EndOffset);
+}
+
 public sealed class PowerShellColorizer : DocumentColorizingTransformer
 {
     private static readonly Regex XmlTokens = new("""(?<Comment><!--.*?-->)|</?(?<Tag>[\w:.-]+)|(?<Attribute>[\w:.-]+)\s*=\s*(?<Value>"[^"]*"|'[^']*')""",
-        RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+        RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(100));
     public ScriptAnalysis? Analysis { get; set; }
     public EditorTheme Theme { get; set; } = new();
     public string Pane { get; set; } = "Script";
     protected override void ColorizeLine(DocumentLine line)
     {
         if (Analysis is null || DesktopTheme.HighContrast) return;
-        Token? previous = null;
-        foreach (var token in Analysis.Tokens)
+        var tokens = Analysis.Tokens;
+        for (var i = VisibleRanges.FirstToken(tokens, line.Offset); i < tokens.Length; i++)
         {
+            var token = tokens[i];
             if (token.Extent.StartOffset >= line.EndOffset) break;
-            var color = ColorFor(token, previous, Theme, Pane);
-            previous = token;
+            var color = ColorFor(token, i > 0 ? tokens[i - 1] : null, Theme, Pane);
             if (token.Extent.EndOffset <= line.Offset) continue;
             if (color is null) continue;
             ChangeLinePart(Math.Max(line.Offset, token.Extent.StartOffset), Math.Min(line.EndOffset, token.Extent.EndOffset),
@@ -36,7 +57,10 @@ public sealed class PowerShellColorizer : DocumentColorizingTransformer
                     if (variable.Extent.StartOffset < line.EndOffset && variable.Extent.EndOffset > line.Offset)
                         ChangeLinePart(Math.Max(line.Offset, variable.Extent.StartOffset), Math.Min(line.EndOffset, variable.Extent.EndOffset),
                             element => element.TextRunProperties.SetForegroundBrush(Brush("Variable")));
-            if (token is StringToken && token.Text.Contains('<'))
+            if (token is not StringToken || token.Extent.EndOffset - token.Extent.StartOffset > 65536 ||
+                !token.Text.Contains('<')) continue;
+            try
+            {
                 foreach (Match match in XmlTokens.Matches(token.Text))
                     foreach (var name in new[] { "Comment", "Tag", "Attribute", "Value" })
                     {
@@ -45,16 +69,36 @@ public sealed class PowerShellColorizer : DocumentColorizingTransformer
                         var end = start + group.Length;
                         if (group.Success && start < line.EndOffset && end > line.Offset)
                             ChangeLinePart(Math.Max(line.Offset, start), Math.Min(line.EndOffset, end),
-                                element => element.TextRunProperties.SetForegroundBrush(new SolidColorBrush(Color.Parse(Theme.Colors["Xml." + name]))));
+                                element => element.TextRunProperties.SetForegroundBrush(ThemeBrush(Theme, "Xml." + name)));
                     }
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                // Optional XML accents must never interrupt rendering a script.
+            }
         }
     }
 
-    private IBrush Brush(string kind) => new SolidColorBrush(Color.Parse(Theme.Colors[Pane + "." + kind]));
+    private IBrush Brush(string kind) => ThemeBrush(Theme, Pane + "." + kind);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EditorTheme,
+        Dictionary<string, (string Value, IBrush Brush)>> BrushesByTheme = new();
+
+    internal static IBrush ThemeBrush(EditorTheme theme, string key)
+    {
+        var cache = BrushesByTheme.GetOrCreateValue(theme);
+        var value = theme.Colors[key];
+        lock (cache)
+        {
+            if (!cache.TryGetValue(key, out var entry) || entry.Value != value)
+                cache[key] = entry = (value, new ImmutableSolidColorBrush(Color.Parse(value)));
+            return entry.Brush;
+        }
+    }
 
     public static IBrush? ColorFor(Token token, Token? previous, EditorTheme theme, string pane)
     {
-        IBrush Brush(string kind) => new SolidColorBrush(Color.Parse(theme.Colors[pane + "." + kind]));
+        IBrush Brush(string kind) => ThemeBrush(theme, pane + "." + kind);
         if (previous?.Kind is TokenKind.Function or TokenKind.Filter) return Brush("Function");
         if (token.TokenFlags.HasFlag(TokenFlags.AttributeName)) return Brush("Attribute");
         if (token.Kind == TokenKind.Label) return Brush("Label");
@@ -78,8 +122,10 @@ public sealed class ConsoleColorizer(Func<SessionModel?> session, Func<EditorThe
     protected override void ColorizeLine(DocumentLine line)
     {
         if (session() is not { } current || DesktopTheme.HighContrast) return;
-        foreach (var span in current.OutputSpans)
+        var spans = current.OutputSpans;
+        for (var index = VisibleRanges.FirstAfter(spans, line.Offset, static s => s.End); index < spans.Count; index++)
         {
+            var span = spans[index];
             if (span.Start >= line.EndOffset) break;
             if (span.End <= line.Offset) continue;
             var key = span.Kind switch
@@ -91,19 +137,19 @@ public sealed class ConsoleColorizer(Func<SessionModel?> session, Func<EditorThe
                 _ => "Console.Foreground"
             };
             ChangeLinePart(Math.Max(line.Offset, span.Start), Math.Min(line.EndOffset, span.End),
-                element => element.TextRunProperties.SetForegroundBrush(new SolidColorBrush(Color.Parse(theme().Colors[key]))));
+                element => element.TextRunProperties.SetForegroundBrush(PowerShellColorizer.ThemeBrush(theme(), key)));
             ApplyStyle(Math.Max(line.Offset, span.Start), Math.Min(line.EndOffset, span.End), span.Style, theme().Colors[key]);
             if (span.CodeStart > span.Start && span.PromptStyles is { } promptStyles)
                 ApplyPromptStyles(line, span.Start, promptStyles);
             if (span.Analysis is null) continue;
-            Token? previous = null;
-            foreach (var token in span.Analysis.Tokens)
+            var tokens = span.Analysis.Tokens;
+            for (var i = VisibleRanges.FirstToken(tokens, line.Offset - span.CodeStart); i < tokens.Length; i++)
             {
+                var token = tokens[i];
                 var start = span.CodeStart + token.Extent.StartOffset;
                 var end = span.CodeStart + token.Extent.EndOffset;
                 if (start >= line.EndOffset) break;
-                var brush = PowerShellColorizer.ColorFor(token, previous, theme(), "Console");
-                previous = token;
+                var brush = PowerShellColorizer.ColorFor(token, i > 0 ? tokens[i - 1] : null, theme(), "Console");
                 if (brush is null || end <= line.Offset) continue;
                 ChangeLinePart(Math.Max(line.Offset, start), Math.Min(line.EndOffset, end),
                     element => element.TextRunProperties.SetForegroundBrush(brush));
@@ -113,13 +159,14 @@ public sealed class ConsoleColorizer(Func<SessionModel?> session, Func<EditorThe
         ApplyPromptStyles(line, current.Console.TranscriptEnd, current.Console.PromptParts);
         if (line.EndOffset <= current.Console.InputStart) return;
         var analysis = current.Console.InputAnalysis;
-        Token? prior = null;
-        foreach (var token in analysis.Tokens)
+        var inputTokens = analysis.Tokens;
+        for (var i = VisibleRanges.FirstToken(inputTokens, line.Offset - current.Console.InputStart); i < inputTokens.Length; i++)
         {
+            var token = inputTokens[i];
             var start = current.Console.InputStart + token.Extent.StartOffset;
             var end = current.Console.InputStart + token.Extent.EndOffset;
-            var brush = PowerShellColorizer.ColorFor(token, prior, theme(), "Console");
-            prior = token;
+            if (start >= line.EndOffset) break;
+            var brush = PowerShellColorizer.ColorFor(token, i > 0 ? inputTokens[i - 1] : null, theme(), "Console");
             if (brush is not null && start < line.EndOffset && end > line.Offset)
                 ChangeLinePart(Math.Max(line.Offset, start), Math.Min(line.EndOffset, end),
                     element => element.TextRunProperties.SetForegroundBrush(brush));

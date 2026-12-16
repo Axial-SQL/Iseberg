@@ -329,4 +329,5 @@
   <data name="LoadingDebuggerValue" xml:space="preserve"><value>Loading...</value></data>
   <data name="MoreDebuggerValues" xml:space="preserve"><value>Load more...</value></data>
   <data name="PauseForBreakpointEdit" xml:space="preserve"><value>Waiting for the next PowerShell statement to pause before editing breakpoints...</value></data>
+  <data name="OutputTruncated" xml:space="preserve"><value>Console output exceeded the display buffer. Earlier output was omitted.</value></data>
 </root>

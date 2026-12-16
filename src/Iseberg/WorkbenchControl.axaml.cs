@@ -52,7 +52,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     private bool initialized;
     private bool closingApproved;
     private bool closingInProgress;
-    private int commandRequestVersion;
     private CancellationTokenSource? commandFormCancellation;
     private readonly CancellationTokenSource windowCancellation = new();
     private bool windowClosed;
@@ -62,7 +61,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     private readonly Dictionary<SessionModel, Action<CredentialRequest>> credentialHandlers = [];
     private readonly Dictionary<SessionModel, Action<CommandErrorRequest>> commandErrorHandlers = [];
     private bool completionPending;
-    private IReadOnlySet<CompletionResultType>? automaticCompletionFilter;
     private TextEditor? automaticCompletionEditor;
     private string? completionNotice;
     private GridLength debuggerDockWidth = new(360);
@@ -210,9 +208,11 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         completionTimer.Tick += async (_, _) =>
         {
             completionTimer.Stop();
-            if (automaticCompletionEditor is { IsKeyboardFocusWithin: true } editor && automaticCompletionFilter is { } filter)
-                await GuardAsync(() => RequestCompletionAsync(editor, filter));
+            if (automaticCompletionEditor is { IsKeyboardFocusWithin: true } editor)
+                await GuardAsync(() => CompleteAfterTypingAsync(editor));
         };
+        ScriptEditor.TextArea.SelectionChanged += (_, _) => { if (!windowClosed) UpdateMenuState(); };
+        ConsoleEditor.TextArea.SelectionChanged += (_, _) => { if (!windowClosed) UpdateMenuState(); };
         ScriptEditor.TextChanged += (_, _) =>
         {
             if (windowClosed) return;
@@ -304,17 +304,19 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     {
         var session = new SessionModel(name ?? $"PowerShell {++sessionNumber}", hostingOptions.SnippetDirectory);
         if (name is not null) sessionNumber = Math.Max(sessionNumber, int.Parse(name["PowerShell ".Length..]));
-        Action clear = () => Dispatcher.UIThread.Post(() =>
+        ProgressUpdate? latestProgress = null;
+        Action<ProgressUpdate> progressChanged = progress =>
         {
-            if (!windowClosed) session.ClearOutput();
-        });
-        Action<ProgressUpdate> progressChanged = progress => Dispatcher.UIThread.Post(() =>
-        {
-            if (windowClosed || session != displayedSession || session.Engine.State is SessionState.Ready or SessionState.Disposed) return;
-            DisplayProgress(progress.Completed ? null : progress);
-        });
-        sessionUiHandlers.Add(session, (clear, progressChanged));
-        session.Engine.ConsoleCleared += clear;
+            // Keep one dispatcher callback pending per session, even under very frequent Write-Progress.
+            if (Interlocked.Exchange(ref latestProgress, progress) is not null) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                var current = Interlocked.Exchange(ref latestProgress, null);
+                if (windowClosed || session != displayedSession || session.Engine.State is SessionState.Ready or SessionState.Disposed) return;
+                DisplayProgress(current is { Completed: false } ? current : null);
+            });
+        };
+        sessionUiHandlers.Add(session, progressChanged);
         session.Engine.ProgressChanged += progressChanged;
         Workbench.Sessions.Add(session);
         Workbench.SelectedSession = session;
@@ -418,25 +420,24 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
 
     private void FlushOutput()
     {
+        if (windowClosed) return;
+        var refresh = false;
         foreach (var session in Workbench.Sessions)
         {
             if (session.FlushOutput() && session == displayedSession)
             {
+                refresh = true;
                 if (Completion?.TextArea == ConsoleEditor.TextArea) Completion.Close();
                 ConsoleEditor.TextArea.TextView.Redraw();
                 ConsoleEditor.ScrollToEnd();
             }
         }
-        RefreshState();
+        if (refresh) RefreshState();
     }
 
     private async void AnalyzeScript()
     {
-        if (!windowClosed)
-        {
-            try { await GuardAsync(async () => await ScriptEditorControl.AnalyzeAsync()); }
-            catch (OperationCanceledException) { }
-        }
+        if (!windowClosed) await GuardAsync(async () => await ScriptEditorControl.AnalyzeAsync());
     }
 
     private void ApplyScriptAnalysis()
@@ -676,207 +677,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         }
         if (action is "Copy" or "Cut" or "Paste" or "Undo" or "Redo" or "SelectAll") FocusInput(editTarget);
         if (initialized && !closingInProgress && !windowClosed) await SaveWorkbenchAsync();
-    }
-
-    private async Task PickFilesAsync()
-    {
-        var files = await StorageProvider.OpenFilePickerAsync(new()
-        {
-            Title = "Open script",
-            AllowMultiple = true,
-            FileTypeFilter = [new("PowerShell scripts") { Patterns = ["*.ps1", "*.psm1", "*.psd1"] }, FilePickerFileTypes.All]
-        });
-        foreach (var file in files)
-        {
-            var path = file.TryGetLocalPath() ?? throw new IOException("Only local script files are supported.");
-            await OpenFileAsync(path);
-        }
-    }
-
-    /// <summary>Opens or selects a local script in the selected session, preserving encoding and duplicate-file prompts.</summary>
-    public async Task OpenFileAsync(string path)
-    {
-        VerifyAvailable();
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (Workbench.SelectedSession is not { } session) throw new InvalidOperationException("Create or select a PowerShell session before opening a file.");
-        var fullPath = Path.GetFullPath(path);
-        if (settings.WarnDuplicateFiles && Workbench.Sessions.Where(s => s != session).SelectMany(s => s.Files)
-                .Any(t => !t.File.IsRemote && string.Equals(t.File.Path, fullPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) &&
-            await Dialogs.ChooseAsync(HostWindow, "Duplicate file", "This script is already open in another PowerShell tab. Open another editable copy?", "Open", "Cancel") != "Open")
-            return;
-        var existing = session.Files.FirstOrDefault(tab => !tab.File.IsRemote && string.Equals(tab.File.Path, fullPath,
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-        var file = existing is null ? await ReadFileAsync(session, fullPath, remote: false) : existing.File;
-        if (file is null) return;
-        if (windowClosed || closingInProgress) throw new InvalidOperationException("The workbench closed while reading the file.");
-        if (!Workbench.Sessions.Contains(session)) throw new InvalidOperationException("The PowerShell tab was closed while opening the file.");
-        existing = session.Files.FirstOrDefault(tab => !tab.File.IsRemote && SameScript(tab.File.Path, fullPath));
-        var tab = existing ?? new ScriptTab(file);
-        if (existing is null)
-        {
-            tab.ReplaceBreakpoints(session.Breakpoints.Where(breakpoint => breakpoint.Spec.Kind == BreakpointKind.Line &&
-                !session.Engine.IsRemote && SameScript(breakpoint.Spec.ScriptPath, fullPath)).Select(breakpoint => breakpoint.Spec));
-            session.Files.Add(tab);
-        }
-        session.SelectedFile = tab;
-        if (Workbench.SelectedSession == session) DisplayFile();
-        RememberFile(fullPath);
-        if (initialized && !restoringWorkbench) await SaveWorkbenchAsync();
-    }
-
-    private Task<bool> SaveFileAsync(ScriptTab tab, bool saveAs = false, string? targetPath = null) =>
-        WithFileOperationAsync(tab, () => SaveCoreAsync(tab, saveAs, targetPath));
-
-    private async Task<bool> SaveCoreAsync(ScriptTab tab, bool saveAs, string? targetPath)
-    {
-        var owner = DocumentOwner(tab);
-        if (tab.File.IsRemote || tab.File.Path is null && owner.Engine.IsRemote)
-        {
-            var previousRemotePath = tab.File.Path;
-            var remotePath = targetPath ?? tab.File.Path;
-            if (remotePath is null || saveAs && targetPath is null)
-                remotePath = await Dialogs.AskAsync(HostWindow, UiText.Get("SaveRemoteFile"), UiText.Get("RemoteFilePath"), remotePath ?? "");
-            if (remotePath is null) return false;
-            if (!await SaveWithConflictCheckAsync(owner, tab, remotePath, remote: true)) return false;
-            await UpdateRecoveryAfterSaveAsync(owner, tab);
-            if (previousRemotePath is not null && !string.Equals(previousRemotePath, tab.File.Path, StringComparison.Ordinal))
-                await owner.Engine.SetBreakpointsAsync(previousRemotePath, []);
-            await owner.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
-            tab.AcknowledgeBreakpointLines();
-            await RefreshDebuggerAsync(owner, reconcile: true);
-            RefreshCaret();
-            return true;
-        }
-        var path = targetPath ?? tab.File.Path;
-        if (path is null || saveAs && targetPath is null)
-        {
-            var result = await StorageProvider.SaveFilePickerAsync(new()
-            {
-                Title = "Save script",
-                SuggestedFileName = tab.File.Name,
-                DefaultExtension = "ps1",
-                ShowOverwritePrompt = true,
-                FileTypeChoices = [new("PowerShell script") { Patterns = ["*.ps1"] }, FilePickerFileTypes.All]
-            });
-            if (result is null) return false;
-            path = result.TryGetLocalPath() ?? throw new IOException("Only local script files are supported.");
-        }
-        path = Path.GetFullPath(path);
-        var previousPath = tab.File.Path;
-        if (!await SaveWithConflictCheckAsync(owner, tab, path, remote: false)) return false;
-        await UpdateRecoveryAfterSaveAsync(owner, tab);
-        if (FileInCurrentRunspace(owner, tab) && (owner.Engine.State == SessionState.Ready || owner.Engine.IsDebuggerPaused))
-        {
-            if (previousPath is not null && !SameScript(previousPath, tab.File.Path))
-                await owner.Engine.SetBreakpointsAsync(previousPath, []);
-            await owner.Engine.SetLineBreakpointsAsync(tab.File.Path!, tab.LineBreakpoints);
-            tab.AcknowledgeBreakpointLines();
-            await RefreshDebuggerAsync(owner, reconcile: true);
-        }
-        RememberFile(path);
-        RefreshCaret();
-        return true;
-    }
-
-    private void RememberFile(string path)
-    {
-        settings.RecentFiles.RemoveAll(p => string.Equals(p, path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-        settings.RecentFiles.Insert(0, path);
-        if (settings.RecentFiles.Count > settings.RecentFileCount) settings.RecentFiles.RemoveRange(settings.RecentFileCount, settings.RecentFiles.Count - settings.RecentFileCount);
-        PopulateRecentMenu();
-    }
-
-    private void PopulateRecentMenu()
-    {
-        RecentMenu.Items.Clear();
-        foreach (var recent in settings.RecentFiles.Take(settings.RecentFileCount))
-        {
-            var item = new MenuItem { Header = $"_{RecentMenu.Items.Count + 1} {recent.Replace("_", "__")}" };
-            item.Click += async (_, _) => await GuardAsync(() => OpenFileAsync(recent));
-            RecentMenu.Items.Add(item);
-        }
-        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
-    }
-
-    private async Task<bool> ConfirmSaveAsync(ScriptTab tab)
-    {
-        if (fileOperations.Contains(tab)) throw new InvalidOperationException("Wait for the save or reload to finish before closing.");
-        if (!tab.File.IsDirty) return true;
-        var result = await Dialogs.ChooseAsync(HostWindow, "Save changes", $"Save changes to {tab.File.Name}?", "Save", "Don't Save", "Cancel");
-        if (result == "Don't Save") return true;
-        if (result != "Save" || !await SaveFileAsync(tab)) return false;
-        if (tab.File.IsDirty) throw new InvalidOperationException("The document was edited while saving. Closing was canceled to preserve those edits.");
-        return true;
-    }
-
-    private async Task<bool> CloseFileAsync(SessionModel session, ScriptTab tab)
-    {
-        if (session.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt)
-            throw new InvalidOperationException("Stop execution before closing a script.");
-        if (!await ConfirmSaveAsync(tab)) return false;
-        var closingText = tab.File.Text;
-        var closingEncoding = tab.File.EncodingChoice;
-        await autoSaveTask;
-        if (tab.File.Path is not null && FileInCurrentRunspace(session, tab)) await session.Engine.SetBreakpointsAsync(tab.File.Path, []);
-        if (tab.File.Text != closingText || tab.File.EncodingChoice != closingEncoding || fileOperations.Contains(tab))
-            throw new InvalidOperationException("The document changed while closing. Check your changes and try again.");
-        RemoveRecovery(tab.RecoveryId);
-        notifiedFileVersions.Remove(tab.RecoveryId);
-        Scripting.Tab(session).Forget(tab);
-        session.Files.Remove(tab);
-        await RefreshDebuggerAsync(session, reconcile: true);
-        if (session.SelectedFile == tab) session.SelectedFile = session.Files.LastOrDefault();
-        if (session.Files.Count == 0 && Workbench.SelectedSession == session) NewFile();
-        DisplayFile();
-        return true;
-    }
-
-    private async void OnCloseFile(object? sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is Control { DataContext: ScriptTab tab } && Workbench.SelectedSession is { } session)
-            await GuardAsync(() => CloseFileAsync(session, tab));
-    }
-
-    private async void OnCloseSession(object? sender, RoutedEventArgs e)
-    {
-        e.Handled = true;
-        if (sender is Control { DataContext: SessionModel session })
-            await GuardAsync(async () => await CloseSessionCoreAsync(session));
-    }
-
-    private async Task<bool> CloseSessionCoreAsync(SessionModel session)
-    {
-        if (session.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt)
-        {
-            if (await Dialogs.ChooseAsync(HostWindow, "Stop execution", "Stop the running command and close this PowerShell tab?", "Stop", "Cancel") != "Stop")
-                return false;
-            await session.Engine.StopAsync();
-        }
-        var confirmed = new List<(ScriptTab Tab, string Text, ScriptEncoding Encoding)>();
-        foreach (var file in session.Files.ToArray())
-        {
-            if (!await ConfirmSaveAsync(file)) return false;
-            confirmed.Add((file, file.File.Text, file.File.EncodingChoice));
-        }
-        if (session.Engine.State == SessionState.Ready)
-            await RefreshDebuggerAsync(session, reconcile: true);
-        await SaveDebuggerSettingsAsync(session);
-        await autoSaveTask;
-        if (session.Files.Count != confirmed.Count || confirmed.Any(item => !session.Files.Contains(item.Tab) ||
-            item.Tab.File.Text != item.Text || item.Tab.File.EncodingChoice != item.Encoding || fileOperations.Contains(item.Tab)))
-            throw new InvalidOperationException("Documents changed while closing. Review them before closing the tab.");
-        foreach (var file in session.Files)
-        {
-            RemoveRecovery(file.RecoveryId);
-            notifiedFileVersions.Remove(file.RecoveryId);
-        }
-        await session.Engine.DisposeAsync();
-        Workbench.Sessions.Remove(session);
-        if (Workbench.SelectedSession == session) Workbench.SelectedSession = Workbench.Sessions.LastOrDefault();
-        if (Workbench.Sessions.Count == 0 && !closingInProgress) await NewSessionAsync();
-        DisplaySession();
-        return true;
     }
 
     private async Task RunScriptAsync(bool selection)
@@ -1201,144 +1001,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         return false;
     }
 
-    private async Task RecoverScriptsAsync()
-    {
-        if (recovering) return;
-        recovering = true;
-        try
-        {
-            var unreadable = new List<string>();
-            var scripts = await recovery.ReadAsync((path, error) =>
-            {
-                unreadable.Add(Path.GetFileName(path));
-                System.Diagnostics.Trace.TraceWarning("Could not read recovery record {0}: {1}", path, error.GetType().Name);
-            });
-            if (unreadable.Count > 0)
-                await ReportErrorAsync("Script recovery", new InvalidDataException(
-                    $"Left {unreadable.Count} unreadable recovery file(s) on disk. " + string.Join(", ", unreadable.Take(3))));
-            if (scripts.Count == 0 || Workbench.SelectedSession is not { } session) return;
-            var answer = await Dialogs.ChooseAsync(HostWindow, "Recover scripts", $"Recover {scripts.Count} autosaved script(s) from a previous session?",
-                "Recover", "Discard", "Cancel");
-            if (answer is null or "Cancel") return;
-            foreach (var script in scripts)
-            {
-                if (answer == "Recover")
-                {
-                    var owningSession = Workbench.Sessions.FirstOrDefault(candidate => candidate.Name == script.SessionName) ?? session;
-                    var target = restoredRecoveryTargets.GetValueOrDefault(script.Id, (owningSession, null));
-                    if (target.Placeholder is null && script.Path is null)
-                        target.Placeholder = target.Session.Files.FirstOrDefault(tab =>
-                            tab.File.Path is null && tab.File.Name == script.Name && tab.Document.TextLength == 0);
-                    var file = ScriptFile.FromRecovery(script.Name, script.Text, script.Encoding);
-                    var tab = new ScriptTab(file);
-                    if (target.Placeholder is not null) target.Session.Files.Remove(target.Placeholder);
-                    target.Session.Files.Add(tab);
-                    target.Session.SelectedFile = tab;
-                    Workbench.SelectedSession = target.Session;
-                    await recovery.SaveAsync(tab.RecoveryId, tab.File, target.Session.Name);
-                }
-
-                RemoveRecovery(script.Id);
-            }
-            DisplaySession();
-            DisplayFile();
-        }
-        finally { restoredRecoveryTargets.Clear(); recovering = false; }
-    }
-
-    private async Task AutoSaveAsync()
-    {
-        autoSaving = true;
-        try
-        {
-            await GuardAsync(async () =>
-            {
-                List<Exception>? failures = null;
-                foreach (var session in Workbench.Sessions.ToArray())
-                    foreach (var tab in session.Files.ToArray())
-                    {
-                        try { await recovery.SaveAsync(tab.RecoveryId, tab.File, session.Name); }
-                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
-                        { (failures ??= []).Add(error); }
-                    }
-                if (failures is not null) throw new AggregateException("Some recovery copies could not be saved.", failures);
-            });
-        }
-        finally { autoSaving = false; }
-    }
-
-    private Task ShowCompletionAsync() => RequestCompletionAsync(editTarget == ConsoleEditor ? ConsoleEditor : ScriptEditor);
-
-    private void ScheduleCompletion(TextEditor editor, string? entered)
-    {
-        completionTimer.Stop();
-        if (entered?.Length != 1 ||
-            !(editor == ScriptEditor ? settings.ScriptIntelliSense : settings.ConsoleIntelliSense)) return;
-        var start = editor == ConsoleEditor ? displayedSession?.Console.InputStart ?? editor.Document.TextLength : 0;
-        if (editor.CaretOffset < start) return;
-        var filter = EditorAnalysis.CompletionFilter(editor.Document.GetText(start, editor.Document.TextLength - start), editor.CaretOffset - start);
-        if (filter is null) return;
-        Completion?.Close();
-        automaticCompletionEditor = editor;
-        automaticCompletionFilter = filter;
-        completionTimer.Start();
-    }
-
-    private async Task<CompletionSet?> GetCompletionAsync(SessionModel session, string text, int caret, CancellationToken cancellationToken = default)
-    {
-        completionNotice = null;
-        completionPending = true;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(settings.IntelliSenseTimeoutSeconds));
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
-        try { return await session.Engine.CompleteAsync(text, caret, cancellation.Token); }
-        catch (InvalidOperationException) when (session.Engine.State != SessionState.Ready && !session.Engine.IsDebuggerPaused && !session.Engine.IsNestedPromptActive)
-        { return null; }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            if (displayedSession == session)
-            {
-                completionNotice = UiText.Get("CompletionTimedOut");
-                StatusText.Text = completionNotice;
-            }
-            System.Diagnostics.Trace.TraceWarning("PowerShell completion timed out.");
-            return null;
-        }
-        finally { completionPending = false; }
-    }
-
-    private async Task RequestCompletionAsync(TextEditor editor, IReadOnlySet<CompletionResultType>? filter = null)
-    {
-        if (displayedSession is not { } session || (session.Engine.State != SessionState.Ready && !session.Engine.IsDebuggerPaused && !session.Engine.IsNestedPromptActive) ||
-            session.Evaluating || Completion is not null || completionPending ||
-            editor.IsReadOnly && !(editor == ScriptEditor && session.Engine.IsDebuggerPaused)) return;
-        if (editor == ScriptEditor)
-        {
-            scriptCompletionFilter = filter;
-            try { await ScriptEditorControl.ShowCompletionAsync(windowCancellation.Token); }
-            catch (OperationCanceledException) { }
-            return;
-        }
-        var revision = session.DebugRevisionCounter;
-        var document = editor.Document;
-        var start = editor == ConsoleEditor ? session.Console.InputStart : 0;
-        if (editor.CaretOffset < start) return;
-        var snapshot = document.Text;
-        var text = snapshot[start..];
-        var caret = editor.CaretOffset - start;
-        var results = await GetCompletionAsync(session, text, caret);
-        if (results is null || displayedSession != session || revision != session.DebugRevisionCounter || editor.Document != document ||
-            document.Text != snapshot || editor.CaretOffset != start + caret || editTarget is not null && editTarget != editor) return;
-        var matches = results.Matches.Where(m => filter is null || filter.Contains(m.ResultType)).ToArray();
-        if (matches.Length == 0) return;
-        var popup = EditorCompletionPopup.Show(editor.TextArea, new(start + results.Start, results.Length),
-            matches.Select(match => new PowerShellCompletion(match)),
-            settings.ConsoleCompletionOnEnter, text.Substring(results.Start, caret - results.Start));
-        Completion = popup;
-        popup.Closed += (_, _) => { if (Completion == popup) Completion = null; };
-        if (filter?.Contains(CompletionResultType.ProviderContainer) == true && results.Length == 0)
-            popup.CompletionList.SelectedItem = null;
-    }
-
     private void ApplySettings()
     {
         CapturePaneGeometry();
@@ -1435,342 +1097,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     {
         ScriptEditor.FontSize = ConsoleEditor.FontSize = settings.FontSize * 4 / 3 * percent / 100;
         ZoomText.Text = $"{percent:0}%";
-    }
-
-    private async Task RefreshCommandsAsync(SessionModel session)
-    {
-        if (windowClosed || !Workbench.Sessions.Contains(session)) return;
-        var version = ++commandRequestVersion;
-        var runspaceId = session.Engine.RunspaceId;
-        IReadOnlyList<CommandDescription> commands;
-        try { commands = await session.Engine.GetCommandsAsync(windowCancellation.Token); }
-        catch (OperationCanceledException) when (windowCancellation.IsCancellationRequested) { return; }
-        if (windowClosed || !Workbench.Sessions.Contains(session) || session.Engine.State == SessionState.Disposed ||
-            runspaceId != session.Engine.RunspaceId) return;
-        session.Commands = commands;
-        session.CommandForms.Clear();
-        if (session == displayedSession && version == commandRequestVersion) SetCommandModules();
-    }
-
-    private void SetCommandModules()
-    {
-        if (windowClosed) return;
-        updatingCommandList = true;
-        ModuleFilter.ItemsSource = new[] { "All" }.Concat((displayedSession?.Commands ?? [])
-            .Select(c => c.Module).Where(m => m.Length > 0).Distinct().Order());
-        ModuleFilter.SelectedIndex = 0;
-        updatingCommandList = false;
-        FilterCommands();
-    }
-
-    private void FilterCommands()
-    {
-        if (CommandList is null) return;
-        var name = CommandSearch.Text ?? "";
-        var module = ModuleFilter.SelectedItem as string;
-        updatingCommandList = true;
-        CommandList.ItemsSource = displayedSession?.Commands.Where(c =>
-            c.Name.Contains(name, StringComparison.OrdinalIgnoreCase) && (module is null or "All" || c.Module == module)).ToArray();
-        CommandList.SelectedItem = CommandList.ItemsSource?.Cast<CommandDescription>()
-            .FirstOrDefault(c => c.Name == displayedSession?.SelectedCommand);
-        updatingCommandList = false;
-        SelectCommand();
-    }
-
-    private void OnCommandFilterChanged(object? sender, SelectionChangedEventArgs e) { if (!updatingCommandList) FilterCommands(); }
-    private void OnCommandSearchChanged(object? sender, TextChangedEventArgs e) => FilterCommands();
-    private void OnCommandSelected(object? sender, SelectionChangedEventArgs e)
-    {
-        if (updatingCommandList) return;
-        SelectCommand();
-    }
-    private async void SelectCommand()
-    {
-        if (windowClosed) return;
-        await GuardAsync(LoadCommandFormAsync);
-    }
-    private async Task LoadCommandFormAsync()
-    {
-        if (windowClosed) return;
-        commandFormCancellation?.Cancel();
-        commandFormCancellation?.Dispose();
-        var cancellation = commandFormCancellation = CancellationTokenSource.CreateLinkedTokenSource(windowCancellation.Token);
-        var session = displayedSession;
-        var runspaceId = session?.Engine.RunspaceId;
-        var command = CommandList.SelectedItem as CommandDescription;
-        if (session is not null) session.SelectedCommand = command?.Name;
-        CommandForm.ShowMessage(UiText.Get(command is null ? "SelectCommand" : "LoadingCommand"));
-        if (session is null || command is null) return;
-        try
-        {
-            if (!session.CommandForms.TryGetValue(command.Name, out var form))
-            {
-                var description = await session.Engine.GetCommandFormAsync(command.Name, command.Module, cancellation.Token);
-                form = new(description);
-                if (windowClosed || cancellation.IsCancellationRequested || session.Engine.RunspaceId != runspaceId) return;
-                session.CommandForms[command.Name] = form;
-            }
-            if (!cancellation.IsCancellationRequested && displayedSession == session && ReferenceEquals(CommandList.SelectedItem, command))
-                CommandForm.ShowCommand(form);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is InvalidOperationException or RuntimeException)
-        {
-            if (!cancellation.IsCancellationRequested && displayedSession == session && ReferenceEquals(CommandList.SelectedItem, command))
-            {
-                CommandForm.ShowMessage(UiText.Get("CommandFormFailed") + ": " + exception.Message);
-                throw;
-            }
-            System.Diagnostics.Trace.TraceError("Superseded command metadata request failed: {0}", exception);
-        }
-    }
-    private async void OnInsertCommand(object? sender, TappedEventArgs e) =>
-        await GuardAsync(() => { InsertCommand(); return Task.CompletedTask; });
-    private void InsertCommand()
-    {
-        if (displayedFile is null || ScriptEditor.IsReadOnly)
-            throw new InvalidOperationException(UiText.Get("ReadOnlyReplace"));
-        InsertCommandText(CommandForm.GetCommand());
-    }
-
-    private void InsertCommandText(string script)
-    {
-        ScriptEditor.Document.Replace(ScriptEditor.SelectionStart, ScriptEditor.SelectionLength, script + " ");
-        if (hostingOptions.ShowScriptPane) ScriptEditor.TextArea.Focus();
-        else FocusConsoleInput();
-    }
-
-    private async Task ShowCommandAsync()
-    {
-        if (displayedSession is not { } session) return;
-        var editor = editTarget as TextEditor ?? ScriptEditor;
-        var name = editor.SelectedText.Length > 0
-            ? EditorAnalysis.CommandNameAtCaret(editor.SelectedText, 0) ?? editor.SelectedText.Trim()
-            : EditorAnalysis.CommandNameAtCaret(editor.Text, editor.CaretOffset);
-        if (string.IsNullOrWhiteSpace(name))
-            name = await Dialogs.AskAsync(HostWindow, UiText.Get("ShowCommand").Replace("_", "").TrimEnd('.'), UiText.Get("CommandName"));
-        if (string.IsNullOrWhiteSpace(name)) return;
-        var description = await session.Engine.GetCommandFormAsync(name);
-        var window = new ShowCommandWindow(new Core.CommandForm(description), displayedFile is not null && !ScriptEditor.IsReadOnly,
-            owner => ShowHelpAsync(description.Name, owner));
-        var result = await window.ShowDialog<ShowCommandResult?>(HostWindow);
-        if (result is null) return;
-        if (result.Run)
-        {
-            await session.Engine.ExecuteAsync(result.Script);
-            FlushOutput();
-            FocusConsoleInput();
-        }
-        else InsertCommandText(result.Script);
-    }
-
-    private async void ShowConsoleCommand(SessionModel session, ShowCommandRequest request)
-    {
-        if (request.Response.Task.IsCompleted) return;
-        try
-        {
-            Workbench.SelectedSession = session;
-            DisplaySession();
-            if (request.Command is null)
-            {
-                var picker = new ShowCommandPickerWindow(request.Commands);
-                CloseWhenRequestCompletes(picker, request);
-                request.Response.TrySetResult(await picker.ShowDialog<string?>(HostWindow));
-                return;
-            }
-            var window = new ShowCommandWindow(new Core.CommandForm(request.Command),
-                displayedFile is not null && !ScriptEditor.IsReadOnly,
-                async owner =>
-                {
-                    if (settings.UseLocalHelp)
-                    {
-                        var document = request.HelpDocument ?? throw new InvalidOperationException(UiText.Get("HelpDocumentUnavailable"));
-                        var helpWindow = new CommandHelpWindow(document, settings.HelpView, SaveHelpViewAsync);
-                        CloseWhenRequestCompletes(helpWindow, request);
-                        await helpWindow.ShowDialog(owner);
-                    }
-                    else
-                    {
-                        var uri = request.HelpUri ?? throw new InvalidOperationException(
-                            "This command does not publish an online help URL. Enable local help in Options.");
-                        if (!await Launcher.LaunchUriAsync(uri))
-                            throw new InvalidOperationException("The system could not open the online help URL.");
-                    }
-                }, request.PassThru)
-            {
-                Width = request.Width, Height = request.Height
-            };
-            CloseWhenRequestCompletes(window, request);
-            var result = await window.ShowDialog<ShowCommandResult?>(HostWindow);
-            if (!request.Response.Task.IsCompleted && result is { Run: false })
-                InsertCommandText(result.Script);
-            request.Response.TrySetResult(result is { Run: true } ? result.Script : null);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or IOException or NotSupportedException or RuntimeException)
-        {
-            System.Diagnostics.Trace.TraceError("Console Show-Command failed: {0}", exception);
-            request.Response.TrySetException(exception);
-        }
-    }
-
-    private static void CloseWhenRequestCompletes(Window window, ShowCommandRequest request) =>
-        _ = request.Response.Task.ContinueWith(_ => Dispatcher.UIThread.Post(window.Close),
-            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-
-    private string CommandAtCaret()
-    {
-        var offset = ScriptEditor.CaretOffset;
-        var token = colorizer.Analysis?.Tokens.FirstOrDefault(t => t.Extent.StartOffset <= offset && t.Extent.EndOffset >= offset);
-        return token?.Text ?? "Get-Help";
-    }
-
-    private async Task ShowHelpAsync(string command, Window? owner = null)
-    {
-        if (displayedSession is null) return;
-        if (!settings.UseLocalHelp)
-        {
-            var uri = await displayedSession.Engine.GetHelpUriAsync(command);
-            if (uri is null) throw new InvalidOperationException("This command does not publish an online help URL. Enable local help in Options.");
-            if (!await Launcher.LaunchUriAsync(uri)) throw new InvalidOperationException("The system could not open the online help URL.");
-            return;
-        }
-        var document = await displayedSession.Engine.GetHelpDocumentAsync(command);
-        await new CommandHelpWindow(document, settings.HelpView, SaveHelpViewAsync).ShowDialog(owner ?? HostWindow);
-    }
-
-    private async Task SaveHelpViewAsync(HelpViewSettings preferences)
-    {
-        var snapshot = settings.Copy();
-        snapshot.HelpView = preferences.Copy();
-        snapshot.Normalize();
-        await SaveSettingsAsync(snapshot);
-        settings = snapshot;
-    }
-
-    private async Task ReplaceAsync()
-    {
-        if (ScriptEditor.IsReadOnly) throw new InvalidOperationException("Resume or stop debugging before replacing script text.");
-        await new ReplaceWindow(ScriptEditor).ShowDialog(HostWindow);
-        ScriptEditor.TextArea.Focus();
-    }
-
-    private void NavigateBrace(bool select)
-    {
-        var editor = editTarget == ConsoleEditor ? ConsoleEditor : ScriptEditor;
-        var start = editor == ConsoleEditor ? displayedSession?.Console.InputStart ?? editor.Document.TextLength : 0;
-        if (editor.CaretOffset < start) return;
-        var pair = EditorAnalysis.MatchingBrace(editor.Document.GetText(start, editor.Document.TextLength - start), editor.CaretOffset - start);
-        if (pair is not { } braces) { StatusText.Text = UiText.Get("NoMatchingBrace"); return; }
-        var relativeCaret = editor.CaretOffset - start;
-        var atOpen = relativeCaret == braces.Open || relativeCaret != braces.Close && relativeCaret - 1 == braces.Open;
-        if (editor == ScriptEditor)
-            foreach (var fold in (folding?.AllFoldings ?? []).Where(f => f.StartOffset <= start + braces.Close && f.EndOffset >= start + braces.Open))
-                fold.IsFolded = false;
-        if (select) editor.Select(start + braces.Open, braces.Close - braces.Open + 1);
-        else editor.CaretOffset = start + (atOpen ? braces.Close : braces.Open);
-        editor.ScrollTo(editor.TextArea.Caret.Line, editor.TextArea.Caret.Column);
-        editor.TextArea.Focus();
-    }
-
-    private async Task GoToLineAsync()
-    {
-        var input = await Dialogs.AskAsync(HostWindow, "Go to line", $"Line number (1 - {ScriptEditor.Document.LineCount}):");
-        if (input is null) return;
-        if (!int.TryParse(input, out var line) || line < 1 || line > ScriptEditor.Document.LineCount)
-            throw new InvalidOperationException("Enter a valid line number.");
-        ScriptEditor.TextArea.Caret.Line = line;
-        ScriptEditor.ScrollToLine(line);
-        ScriptEditor.TextArea.Focus();
-    }
-
-    private async Task InsertSnippetAsync()
-    {
-        if (ScriptEditor.IsReadOnly || displayedFile is null) return;
-        var snippets = await LoadSnippetsAsync();
-        var snippet = await new SnippetWindow(snippets).ShowDialog<PowerShellSnippet?>(HostWindow);
-        if (snippet is null || ScriptEditor.IsReadOnly) return;
-        var firstLine = ScriptEditor.Document.GetLineByNumber(1);
-        var newLine = firstLine.DelimiterLength == 0 ? Environment.NewLine :
-            ScriptEditor.Document.GetText(firstLine.EndOffset, firstLine.DelimiterLength);
-        InsertSnippet(ScriptEditor, snippet, newLine);
-        ScriptEditor.TextArea.Focus();
-    }
-
-    public static void InsertSnippet(TextEditor editor, PowerShellSnippet snippet, string newLine)
-    {
-        if (editor.IsReadOnly) throw new InvalidOperationException(UiText.Get("ReadOnlyReplace"));
-        var offset = editor.SelectionStart;
-        var line = editor.Document.GetLineByOffset(offset);
-        var prefix = editor.Document.GetText(line.Offset, offset - line.Offset);
-        var indentation = new string(prefix.TakeWhile(c => c is ' ' or '\t').ToArray());
-        var expanded = snippet.Expand(indentation, newLine);
-        editor.Document.Replace(offset, editor.SelectionLength, expanded.Text);
-        editor.TextArea.ClearSelection();
-        editor.CaretOffset = offset + expanded.Caret;
-    }
-
-    private async Task<IReadOnlyList<PowerShellSnippet>> LoadSnippetsAsync(bool includeDefaults = true)
-    {
-        var loaded = displayedSession is { } session ? await session.Engine.Snippets.LoadAsync() : await SnippetCatalog.LoadAsync();
-        if (loaded.Errors.Count > 0)
-        {
-            var message = string.Join(Environment.NewLine, loaded.Errors);
-            System.Diagnostics.Trace.TraceError("Could not load snippets: {0}", message);
-            await Dialogs.ChooseAsync(HostWindow, UiText.Get("SnippetLoadError"), message, UiText.Get("OK"));
-        }
-        return (includeDefaults && settings.UseDefaultSnippets ? SnippetCatalog.BuiltIns : [])
-            .Concat(loaded.Snippets).Distinct().ToArray();
-    }
-
-    private async Task CreateSnippetAsync()
-    {
-        if (ScriptEditor.IsReadOnly || ScriptEditor.SelectionLength == 0)
-            throw new InvalidOperationException(UiText.Get("SelectSnippetCode"));
-        var code = ScriptEditor.SelectedText;
-        var title = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetTitle"));
-        if (title is null) return;
-        if (string.IsNullOrWhiteSpace(title)) throw new InvalidOperationException(UiText.Get("SnippetTitleRequired"));
-        var description = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetDescription"));
-        if (description is null) return;
-        var author = await Dialogs.AskAsync(HostWindow, UiText.Get("CreateSnippet"), UiText.Get("SnippetAuthor"));
-        if (author is null) return;
-        await SnippetCatalog.SaveAsync(Path.Combine(SnippetCatalog.UserDirectory, Guid.NewGuid().ToString("N") + ".snippets.ps1xml"),
-            [new(title, description, author, code)]);
-        StatusText.Text = UiText.Get("SnippetSaved");
-    }
-
-    private async Task ImportSnippetsAsync()
-    {
-        var files = await StorageProvider.OpenFilePickerAsync(new()
-        {
-            Title = UiText.Get("ImportSnippets"), AllowMultiple = true,
-            FileTypeFilter = [new("PowerShell snippets") { Patterns = ["*.snippets.ps1xml"] }]
-        });
-        var imported = new List<PowerShellSnippet>();
-        foreach (var file in files)
-        {
-            var path = file.TryGetLocalPath() ?? throw new IOException("Only local snippet files are supported.");
-            imported.AddRange(SnippetCatalog.Parse(await File.ReadAllTextAsync(path)));
-        }
-        if (imported.Count == 0) return;
-        var existing = await LoadSnippetsAsync(includeDefaults: false);
-        var added = imported.Distinct().Except(existing).ToArray();
-        if (added.Length > 0)
-            await SnippetCatalog.SaveAsync(Path.Combine(SnippetCatalog.UserDirectory, Guid.NewGuid().ToString("N") + ".snippets.ps1xml"), added);
-        StatusText.Text = string.Format(UiText.Get("SnippetsImported"), added.Length);
-    }
-
-    private async Task ExportSnippetsAsync()
-    {
-        var snippets = await LoadSnippetsAsync(includeDefaults: false);
-        if (snippets.Count == 0) throw new InvalidOperationException(UiText.Get("NoCustomSnippets"));
-        var file = await StorageProvider.SaveFilePickerAsync(new()
-        {
-            Title = UiText.Get("ExportSnippets"), SuggestedFileName = "Custom.snippets.ps1xml", ShowOverwritePrompt = true,
-            FileTypeChoices = [new("PowerShell snippets") { Patterns = ["*.snippets.ps1xml"] }]
-        });
-        if (file is null) return;
-        await SnippetCatalog.SaveAsync(file.TryGetLocalPath() ?? throw new IOException("Only local snippet files are supported."), snippets);
     }
 
     private async Task LoadProfilesAsync(SessionModel session)
@@ -1882,8 +1208,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
     internal async Task GuardAsync(Func<Task> action)
     {
         try { await action(); }
-        catch (OperationCanceledException) when (windowClosed || windowCancellation.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or RuntimeException or JsonException or NotSupportedException or System.Text.DecoderFallbackException or System.Xml.XmlException or AggregateException or OperationCanceledException or System.ComponentModel.Win32Exception)
+        catch (OperationCanceledException) { /* Superseded editor requests and canceled UI actions are expected. */ }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException or RuntimeException or JsonException or NotSupportedException or System.Text.DecoderFallbackException or System.Xml.XmlException or AggregateException or System.ComponentModel.Win32Exception)
         {
             await ReportErrorAsync("Operation failed", exception);
         }

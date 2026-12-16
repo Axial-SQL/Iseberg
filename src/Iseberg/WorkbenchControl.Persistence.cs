@@ -168,4 +168,70 @@ public sealed partial class WorkbenchControl
             throw new IOException(UiText.Get("PrintLaunchFailed"));
         StatusText.Text = UiText.Get("PrintHint");
     }
+
+    private async Task RecoverScriptsAsync()
+    {
+        if (recovering) return;
+        recovering = true;
+        try
+        {
+            var unreadable = new List<string>();
+            var scripts = await recovery.ReadAsync((path, error) =>
+            {
+                unreadable.Add(Path.GetFileName(path));
+                System.Diagnostics.Trace.TraceWarning("Could not read recovery record {0}: {1}", path, error.GetType().Name);
+            });
+            if (unreadable.Count > 0)
+                await ReportErrorAsync("Script recovery", new InvalidDataException(
+                    $"Left {unreadable.Count} unreadable recovery file(s) on disk. " + string.Join(", ", unreadable.Take(3))));
+            if (scripts.Count == 0 || Workbench.SelectedSession is not { } session) return;
+            var answer = await Dialogs.ChooseAsync(HostWindow, "Recover scripts", $"Recover {scripts.Count} autosaved script(s) from a previous session?",
+                "Recover", "Discard", "Cancel");
+            if (answer is null or "Cancel") return;
+            foreach (var script in scripts)
+            {
+                if (answer == "Recover")
+                {
+                    var owningSession = Workbench.Sessions.FirstOrDefault(candidate => candidate.Name == script.SessionName) ?? session;
+                    var target = restoredRecoveryTargets.GetValueOrDefault(script.Id, (owningSession, null));
+                    if (target.Placeholder is null && script.Path is null)
+                        target.Placeholder = target.Session.Files.FirstOrDefault(tab =>
+                            tab.File.Path is null && tab.File.Name == script.Name && tab.Document.TextLength == 0);
+                    var file = ScriptFile.FromRecovery(script.Name, script.Text, script.Encoding);
+                    var tab = new ScriptTab(file);
+                    if (target.Placeholder is not null) target.Session.Files.Remove(target.Placeholder);
+                    target.Session.Files.Add(tab);
+                    target.Session.SelectedFile = tab;
+                    Workbench.SelectedSession = target.Session;
+                    await recovery.SaveAsync(tab.RecoveryId, tab.File, target.Session.Name);
+                }
+
+                RemoveRecovery(script.Id);
+            }
+            DisplaySession();
+            DisplayFile();
+        }
+        finally { restoredRecoveryTargets.Clear(); recovering = false; }
+    }
+
+    private async Task AutoSaveAsync()
+    {
+        autoSaving = true;
+        try
+        {
+            await GuardAsync(async () =>
+            {
+                List<Exception>? failures = null;
+                foreach (var session in Workbench.Sessions.ToArray())
+                    foreach (var tab in session.Files.ToArray())
+                    {
+                        try { await recovery.SaveAsync(tab.RecoveryId, tab.File, session.Name); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+                        { (failures ??= []).Add(error); }
+                    }
+                if (failures is not null) throw new AggregateException("Some recovery copies could not be saved.", failures);
+            });
+        }
+        finally { autoSaving = false; }
+    }
 }
