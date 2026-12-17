@@ -462,6 +462,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         if (!settings.ShowOutlining || result.State != EditorAnalysisState.Pending)
             folding?.UpdateFoldings(settings.ShowOutlining && colorizer.Analysis is { } parsed
                 ? parsed.Folds.Select(f => new NewFolding(f.Start, f.End)) : [], -1);
+        FoldButton.IsEnabled = CanToggleFolds;
         DiagnosticButton.IsVisible = Diagnostics.IsVisible = !result.Diagnostics.IsEmpty;
         var count = result.Diagnostics.Length;
         DiagnosticCount.Text = count == 1 ? UiText.Get("SingleError") : string.Format(UiText.Get("ErrorCount"), count);
@@ -667,10 +668,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             case "WordWrap": settings.WordWrap = !settings.WordWrap; ApplySettings(); break;
             case "ZoomIn": ZoomSlider.Value = Math.Min(400, ZoomSlider.Value + 5); break;
             case "ZoomOut": ZoomSlider.Value = Math.Max(20, ZoomSlider.Value - 5); break;
-            case "Fold" when settings.ShowOutlining:
-                var collapse = folding?.AllFoldings.Any(f => !f.IsFolded) == true;
-                foreach (var fold in folding?.AllFoldings ?? []) fold.IsFolded = collapse;
-                break;
+            case "Fold" when CanToggleFolds: ToggleAllFolds(); break;
             case "FocusScript": ScriptEditor.TextArea.Focus(); break;
             case "FocusConsole": if (settings.Layout == "Maximized") { settings.Layout = "Top"; ApplySettings(); } FocusConsoleInput(); break;
             case "RefreshCommands": if (session is not null) await RefreshCommandsAsync(session); break;
@@ -968,7 +966,11 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             button.Focusable = false;
             if (button.Tag is not string action) continue;
             tools[action] = button;
-            var key = action switch { "Top" => "PaneTop", "Right" => "PaneRight", "Maximized" => "PaneMaximized", _ => action };
+            var key = action switch
+            {
+                "Top" => "PaneTop", "Right" => "PaneRight", "Maximized" => "PaneMaximized",
+                "Fold" => "FoldAll", _ => action
+            };
             var label = UiText.Get(key).Replace("_", "").TrimEnd('.');
             AutomationProperties.SetName(button, label);
             var gesture = ActionMenus().FirstOrDefault(m => m.Tag as string == action)?.InputGesture;
@@ -1019,7 +1021,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 "ExitRemoteSession" => ready && displayedSession?.Engine.IsRunspacePushed == true,
                 "ExecutionPolicy" => ready && OperatingSystem.IsWindows(),
                 "Snippets" or "CreateSnippet" => displayedFile is not null && !paused,
-                "Fold" => settings.ShowOutlining,
+                "Fold" => CanToggleFolds,
                 "Close" or "CloseSession" => displayedSession is not null,
                 "Save" or "SaveAs" or "Print" => displayedFile is not null,
                 "Encoding" => displayedFile is not null && ready && !closingInProgress,

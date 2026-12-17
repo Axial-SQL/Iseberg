@@ -14,6 +14,36 @@ public sealed partial class WorkbenchControl
         ScriptEditor.TextArea.Focus();
     }
 
+    private bool CanToggleFolds => hostingOptions.ShowScriptPane && settings.ShowOutlining &&
+        colorizer.Analysis?.Folds.Count > 0 && folding is not null;
+
+    private void ToggleAllFolds()
+    {
+        if (folding is null) return;
+        var sections = folding.AllFoldings;
+        // A collapsed parent hides its children, even when the children are still expanded.
+        var hiddenUntil = -1;
+        var collapse = false;
+        foreach (var section in sections)
+        {
+            if (section.StartOffset < hiddenUntil) continue;
+            if (!section.IsFolded) { collapse = true; break; }
+            hiddenUntil = section.EndOffset;
+        }
+
+        // AvaloniaEdit reopens folds containing a moving caret. Keep it on the visible header.
+        var caret = ScriptEditor.CaretOffset;
+        foreach (var section in sections)
+        {
+            if (collapse && section.StartOffset < caret && caret < section.EndOffset)
+            {
+                caret = section.StartOffset;
+                ScriptEditor.CaretOffset = caret;
+            }
+            section.IsFolded = collapse;
+        }
+    }
+
     private void NavigateBrace(bool select)
     {
         var editor = editTarget == ConsoleEditor ? ConsoleEditor : ScriptEditor;

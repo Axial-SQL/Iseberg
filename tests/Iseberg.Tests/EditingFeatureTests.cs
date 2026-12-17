@@ -51,6 +51,36 @@ public sealed class EditingFeatureTests
         Assert.Equal(new[] { header, body, comment }, analysis.Folds.Select(f => text[f.Start..f.End]));
     }
 
+    [Fact]
+    public void OutliningPairsHashtablesWithoutTruncatingTheFunctionAtCatch()
+    {
+        const string ifBody = "{\r\n            $usage = @{ Free = $volume.Free }\r\n        }";
+        const string elseBody = "{\r\n            Write-Warning 'No volume'\r\n        }";
+        const string tryBody = "{\r\n        if ($volume) " + ifBody + " else " + elseBody + "\r\n    }";
+        const string catchBody = "{\r\n        Write-Warning $_\r\n    }";
+        const string finallyBody = "{\r\n        Remove-PSDrive Z\r\n    }";
+        const string directory = "@{\r\n        Name = 'Directory'\r\n        Expression = { $_.Name }\r\n    }";
+        const string size = "@{\r\n        Name = 'Size'\r\n        Expression = { $_.Length }\r\n    }";
+        const string body = "{\r\n    try " + tryBody + " catch " + catchBody + " finally " + finallyBody +
+            "\r\n    $files | Select-Object " + directory + ", " + size + "\r\n    $Top50\r\n}";
+        const string next = "{\r\n    Get-Date\r\n}";
+        const string text = "function Send-SmbReport " + body + "\r\nfunction Next " + next;
+
+        var analysis = EditorAnalysis.Analyze(text);
+        Assert.Empty(analysis.Errors);
+        Assert.Equal(new[] { body, tryBody, ifBody, elseBody, catchBody, finallyBody, directory, size, next },
+            analysis.Folds.Select(f => text[f.Start..f.End]));
+    }
+
+    [Fact]
+    public void OutliningLeavesUnfinishedFunctionsOpenAfterNestedHashtables()
+    {
+        const string text = "function Test {\n    $data = @{ Nested = @{ Key = '}' } } # }\n";
+        var analysis = EditorAnalysis.Analyze(text);
+        Assert.Contains(analysis.Errors, e => e.IncompleteInput);
+        Assert.Empty(analysis.Folds);
+    }
+
     [Theory]
     [InlineData("<# one line #>")]
     [InlineData("# <# line comment\n# still a line comment #>")]

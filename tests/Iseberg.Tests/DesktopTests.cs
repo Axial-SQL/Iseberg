@@ -989,6 +989,97 @@ public sealed class DesktopTests
     }
 
     [AvaloniaFact]
+    public async Task ToolbarFoldsTheWholeFunctionAndExpandsEveryNestedBlock()
+    {
+        const string script = """
+            function Send-SmbReport {
+                try {
+                    if ($volume) {
+                        $usage = @{ Free = $volume.Free }
+                    }
+                } catch {
+                    Write-Warning $_
+                } finally {
+                    Remove-PSDrive Z
+                }
+                $files | Select-Object @{
+                    Name = 'Directory'
+                    Expression = { $_.Name }
+                }
+                <# report
+                   summary #>
+                $Top50
+            }
+            Get-Date
+            """;
+        var window = new MainWindow([], initializeOnOpen: false);
+        var session = new SessionModel("PowerShell 1");
+        var first = new ScriptTab(new ScriptFile("report.ps1") { Text = script });
+        var second = new ScriptTab(new ScriptFile("short.ps1") { Text = "Get-Date" });
+        try
+        {
+            session.Files.Add(first);
+            session.Files.Add(second);
+            session.SelectedFile = first;
+            window.Workbench.Sessions.Add(session);
+            window.Workbench.SelectedSession = session;
+            Layout(window);
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            var toolbar = window.FindControl<Border>("WorkbenchToolbar")!;
+            var buttons = toolbar.GetLogicalDescendants().OfType<Button>().ToList();
+            var button = Assert.Single(buttons, b => b.Tag as string == "Fold");
+            Assert.Equal("DebuggerPanes", buttons[buttons.IndexOf(button) - 1].Tag);
+            Assert.Equal(UiText.Get("FoldAll"), ToolTip.GetTip(button));
+            Assert.Equal(UiText.Get("FoldAll"), AutomationProperties.GetName(button));
+            Assert.True(button.IsEnabled);
+            var editor = window.FindEditor("ScriptEditor")!;
+            var view = editor.TextArea.TextView;
+            FoldingSection[] Sections() => Assert.IsAssignableFrom<FoldingManager>(
+                view.GetService(typeof(FoldingManager))).AllFoldings.ToArray();
+            void Toggle()
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout(window);
+            }
+            int HeaderEnd() => view.GetOrConstructVisualLine(first.Document.GetLineByNumber(1)).LastDocumentLine.LineNumber;
+
+            var folds = Sections();
+            Assert.Equal(7, folds.Length);
+            folds[2].IsFolded = true;
+            editor.CaretOffset = script.IndexOf("$Top50", StringComparison.Ordinal);
+            Toggle();
+            Assert.All(folds, section => Assert.True(section.IsFolded));
+            Assert.Equal(script.IndexOf('{'), editor.CaretOffset);
+            Assert.Equal(first.Document.LineCount - 1, HeaderEnd());
+            Assert.Equal("Get-Date", first.Document.GetText(first.Document.GetLineByNumber(HeaderEnd() + 1)));
+
+            session.SelectedFile = second;
+            Layout(window);
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            Assert.False(button.IsEnabled);
+            session.SelectedFile = first;
+            Layout(window);
+            await window.Editor.ScriptEditorView.AnalyzeAsync();
+            Assert.True(button.IsEnabled);
+            Assert.Equal(first.Document.LineCount - 1, HeaderEnd());
+            Toggle();
+            Assert.All(Sections(), section => Assert.False(section.IsFolded));
+            Assert.Equal(1, HeaderEnd());
+
+            // Manually closing only the parent should also let one click expand everything.
+            Sections()[0].IsFolded = true;
+            Toggle();
+            Assert.All(Sections(), section => Assert.False(section.IsFolded));
+            Assert.Equal(script, first.Document.Text);
+        }
+        finally
+        {
+            await session.Engine.DisposeAsync();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SwitchingScriptTabsRestoresViewportSelectionAndCollapsedComments()
     {
         var window = new MainWindow([], initializeOnOpen: false);
