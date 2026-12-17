@@ -4,7 +4,8 @@ param(
     [ValidateSet('win-x64', 'linux-x64', 'linux-arm64', 'osx-x64', 'osx-arm64')]
     [string] $Runtime,
     [Parameter(Mandatory)]
-    [string] $Version
+    [string] $Version,
+    [switch] $Sign
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if ($Version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$') {
     throw "Expected a version such as 1.2.3 or 1.2.3-preview.1, not '$Version'."
 }
+if ($Sign -and $Runtime -ne 'win-x64') { throw 'Signing requires win-x64.' }
 $numericVersion = ($Version -split '-')[0]
 $parts = $numericVersion.Split('.')
 if ([long]$parts[0] -gt 255 -or [long]$parts[1] -gt 255 -or [long]$parts[2] -gt 65535) {
@@ -37,6 +39,12 @@ Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $publish
 $name = "Iseberg-$Version-$Runtime"
 
 if ($IsWindows) {
+    if ($Sign) {
+        $signScript = Join-Path $root 'build' 'Sign-Windows.ps1'
+        foreach ($file in 'Iseberg.exe','Iseberg.dll','Iseberg.Core.dll','Iseberg.Editor.dll') {
+            & $signScript -Path (Join-Path $publish $file)
+        }
+    }
     $archive = Join-Path $staging "$name.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($publish, $archive)
     & (Join-Path $root 'build' 'Test-Distribution.ps1') -Archive $archive
@@ -46,6 +54,7 @@ if ($IsWindows) {
         -d "PublishDir=$publish" -d "Version=$numericVersion" -ext WixToolset.UI.wixext/5.0.2 `
         -o (Join-Path $output "$name.msi")
     dotnet tool run wix -- msi validate (Join-Path $output "$name.msi")
+    if ($Sign) { & $signScript -Path (Join-Path $output "$name.msi") }
     Move-Item -LiteralPath $archive -Destination $output
 } elseif ($IsMacOS) {
     $app = Join-Path $staging 'Iseberg.app'

@@ -3,6 +3,9 @@ name: Package
 on:
   workflow_call:
     inputs:
+      nuget_only:
+        type: boolean
+        default: false
       version:
         required: true
         type: string
@@ -32,6 +35,7 @@ jobs:
           path: publish/nuget/*.nupkg
           if-no-files-found: error
   package:
+    if: ${{ !inputs.nuget_only }}
     runs-on: windows-latest
     defaults:
       run:
@@ -53,6 +57,7 @@ jobs:
             publish/artifacts/${{ env.PACKAGE_RUNTIME }}/*.msi
           if-no-files-found: error
   compact-package:
+    if: ${{ !inputs.nuget_only }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
