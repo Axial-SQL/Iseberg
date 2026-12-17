@@ -4,7 +4,8 @@ param(
     [string] $Runtime,
     [ValidateNotNullOrEmpty()]
     [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$')]
-    [string] $Version
+    [string] $Version,
+    [switch] $SignCompact
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +51,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Compact publish failed with exit code $LASTEXITCODE." }
 
     Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $full
+    if ($SignCompact) {
+        & (Join-Path $PSScriptRoot 'Sign-Windows.ps1') -Path (Join-Path $compact $executable)
+    }
     $fullZip = Join-Path $staging "$name.zip"
     $compactZip = Join-Path $staging "$name-compact.zip"
     New-DistributionArchive $full $fullZip

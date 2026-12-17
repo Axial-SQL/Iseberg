@@ -49,8 +49,63 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       version: ${{ needs.version.outputs.version }}
+      nuget_only: true
+  signed-windows:
+    needs: [version, test]
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
+      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Prepare signing tools and PowerShell
+        run: |
+          foreach ($key in 'ARTIFACT_SIGNING_ENDPOINT','ARTIFACT_SIGNING_ACCOUNT','ARTIFACT_SIGNING_PROFILE') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($key))) {
+              throw "Missing windows-signing variable $key"
+            }
+          }
+          dotnet tool install sign --tool-path "$env:RUNNER_TEMP/sign-tools" --version 0.9.1-beta.26475.3
+          if ($LASTEXITCODE) { throw 'Sign CLI installation failed.' }
+          ./build/Install-TestPowerShell.ps1 -Runtime win-x64
+      - name: Authenticate to Azure with GitHub OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign bundled application and installer
+        run: ./packaging/Package.ps1 -Runtime win-x64 -Version $env:PACKAGE_VERSION -Sign
+      - name: Sign compact application and test both distributions
+        run: ./build/Publish.ps1 -Runtime win-x64 -Version $env:PACKAGE_VERSION -SignCompact
+      - name: Stage all required Windows release files
+        run: |
+          $name = "Iseberg-$env:PACKAGE_VERSION-win-x64"
+          New-Item -ItemType Directory -Path signed | Out-Null
+          Copy-Item -LiteralPath "publish/artifacts/win-x64/$name.zip","publish/artifacts/win-x64/$name.msi","publish/$name-compact.zip" -Destination signed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Iseberg-${{ needs.version.outputs.version }}-win-x64
+          path: signed/*
+          if-no-files-found: error
   upload:
-    needs: [version, package]
+    needs: [version, package, signed-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

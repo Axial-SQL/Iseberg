@@ -174,3 +174,14 @@ Published files go into `publish/<runtime>` and are ignored by Git. Launch paths
 | `tests/Iseberg.Tests` | Engine and headless desktop tests |
 
 See [the architecture overview](architecture.md) for module responsibilities and design decisions.
+
+## Windows release signing
+
+Only the release workflow requests Azure OIDC for the Windows build. Local builds and push/PR CI stay unsigned. The full ZIP and MSI share the signed EXE and three Iseberg DLLs. The installer is signed after WiX validation. The compact ZIP contains a separately signed single-file EXE. Third-party dependencies and NuGet publishing are unchanged.
+
+Before merging, configure the GitHub environment `windows-signing`:
+
+1. Restrict deployments to release tags (`v*` and `[0-9]*`). Require maintainer review and verify the tag points to reviewed code before approving. The job runs scripts from the tag with signing authority.
+2. Give the Azure application the Artifact Signing Certificate Profile Signer role scoped to the intended certificate profile if it does not already have it. Add a federated credential for this repository and environment. Use issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the immutable subject `repo:alex-bochkov@13791336/iseberg@1489991321:environment:windows-signing`. Confirm the prefix in Settings > Actions > OIDC if the repository moves.
+3. Set environment secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and variables `AZURE_SUBSCRIPTION_ID`, `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`. No client secret or PFX is needed.
+4. Check the six verification lines in the signed Windows job for the expected publisher. Missing credentials, invalid signatures or missing timestamps block release uploads. NuGet publishing still needs its own `NUGET_USER` secret.
