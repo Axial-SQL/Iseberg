@@ -289,7 +289,8 @@
         </Grid>
         <Border x:Name="ProgressPanel" IsVisible="False">
           <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
-            <TextBlock x:Name="ProgressContext" TextTrimming="CharacterEllipsis" MaxWidth="140" VerticalAlignment="Center" />
+            <TextBlock x:Name="ProgressContext" TextTrimming="CharacterEllipsis" MaxWidth="140" VerticalAlignment="Center"
+                       ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
             <TextBlock x:Name="ProgressText" Grid.Column="1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" />
             <ProgressBar x:Name="ScriptProgress" Grid.Column="2" Minimum="0" Maximum="100" Height="7" Width="112"

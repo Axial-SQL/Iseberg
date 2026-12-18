@@ -14,6 +14,7 @@ using Xunit;
 
 namespace Iseberg.Tests;
 
+[Collection(PowerShellPolicyCollection.Name)]
 public sealed class ScriptParameterTests
 {
     private static readonly string ScriptPath = Path.GetFullPath("O'Brien.ps1");
@@ -195,6 +196,54 @@ public sealed class ScriptParameterTests
             Assert.Empty((await ScriptParameterPresets.OpenAsync(ScriptPath, settings)).Names);
         }
         finally { directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task RunButtonBindsLiteralArgumentsAndDefaultsWithoutEchoingTheInvocation()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var control = new WorkbenchControl(new() { EnableCommandsPane = false, SnippetDirectory = directory.FullName });
+        var host = new Window { Content = control };
+        var previousPolicy = Environment.GetEnvironmentVariable("PSExecutionPolicyPreference");
+        try
+        {
+            host.Show();
+            await control.InitializeAsync();
+            var engine = control.Workbench.SelectedSession!.Engine;
+            if (OperatingSystem.IsWindows())
+                await engine.ExecuteAsync("Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force");
+            var script = control.CreateDocument("""
+                param([Parameter(Mandatory)][string]$Server, [int]$Count = 3)
+                if ($Server -ceq 'O''Brien $(throw 42)' -and $Count -eq 3 -and $PSCommandPath -and $PSScriptRoot) {
+                    'literal-and-default-ok'
+                }
+                """);
+            var path = Path.Combine(directory.FullName, "Check O'Brien.ps1");
+            Assert.True(await control.SaveDocumentAsync(script, path));
+            var output = new ConcurrentQueue<OutputEntry>();
+            engine.Output += output.Enqueue;
+            var pending = control.RunWithParametersAsync();
+            var dialog = await FindDialogAsync(host);
+            var view = dialog.FindControl<CommandFormView>("ScriptParameterForm")!;
+            var server = view.GetLogicalDescendants().OfType<TextBox>()
+                .Single(c => AutomationProperties.GetName(c) == "Server");
+            server.Text = "O'Brien $(throw 42)";
+            Dispatcher.UIThread.RunJobs();
+            var run = dialog.FindControl<Button>("RunScriptParameters")!;
+            Assert.True(run.IsEnabled);
+            run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await pending.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Single(output, e => e.Kind == OutputKind.Output && e.Text.Trim() == "literal-and-default-ok");
+            Assert.DoesNotContain(output, e => e.Kind == OutputKind.Error || e.Text.Contains("throw 42"));
+            Assert.Contains(output, e => e.Kind == OutputKind.Command && e.Text.Contains(path));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PSExecutionPolicyPreference", previousPolicy);
+            await control.DisposeAsync();
+            host.Close();
+            directory.Delete(true);
+        }
     }
 
     [AvaloniaFact]

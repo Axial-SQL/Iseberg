@@ -93,6 +93,42 @@ public sealed class ExecutionDashboardTests
     }
 
     [Fact]
+    public async Task WaitingFlagTracksCredentialsCommandDialogsAndOnlyBlockingGrids()
+    {
+        await using var session = new PowerShellSession();
+        var observed = new List<string>();
+        session.GridViewRequested += request =>
+        {
+            observed.Add($"grid: {session.IsWaitingForInput}");
+            request.Response.TrySetResult([]);
+        };
+        session.ShowCommandRequested += request =>
+        {
+            observed.Add($"command: {session.IsWaitingForInput}");
+            request.Response.TrySetResult("Write-Error 'test popup'");
+        };
+        session.CommandErrorRequested += request =>
+        {
+            observed.Add($"popup: {session.IsWaitingForInput}");
+            request.Response.TrySetResult();
+        };
+        session.CredentialRequested += request =>
+        {
+            observed.Add($"credential: {session.IsWaitingForInput}");
+            request.Response.TrySetCanceled();
+        };
+        await session.InitializeAsync();
+        await session.ExecuteAsync("""
+            1,2 | Out-GridView
+            1,2 | Out-GridView -PassThru
+            Show-Command Get-Process -ErrorPopup
+            Get-Credential -UserName 'sample' -Message 'test'
+            """).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal("grid: False, grid: True, command: True, popup: True, credential: True", string.Join(", ", observed));
+        Assert.False(session.IsWaitingForInput);
+    }
+
+    [Fact]
     public void RedactedCopyContainsOnlyVersionCategoryAndCoordinates()
     {
         var error = new ExecutionError("sensitive-id", ErrorCategory.InvalidArgument,

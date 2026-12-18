@@ -72,7 +72,7 @@ public sealed class OutGridViewCommand : PSCmdlet
                 if (!property.IsGettable || property is PSScriptProperty or PSCodeProperty) continue;
                 if (columns.Count >= MaxColumns && !columnIndex.ContainsKey(property.Name)) { limited = true; continue; }
                 object? member;
-                try { member = Sensitive(property.Name) ? "[redacted]" : property.Value; }
+                try { member = CommandParameterDescription.HasSensitiveName(property.Name) ? "[redacted]" : property.Value; }
                 catch (Exception ex) when (ex is RuntimeException or InvalidOperationException or NotSupportedException)
                 { member = "[unavailable]"; }
                 Add(property.Name, member);
@@ -108,16 +108,6 @@ public sealed class OutGridViewCommand : PSCmdlet
 
     private static PSInvalidOperationException TooLarge() => new(
         "Out-GridView exceeded its limit of 50,000 rows, 500,000 cells or 32 million characters. Use Where-Object or Select-Object to narrow the results.");
-
-    private static bool Sensitive(string name)
-    {
-        var key = name.Replace("_", "").Replace("-", "").Replace(" ", "");
-        return key.Equals("pwd", StringComparison.OrdinalIgnoreCase) ||
-            SensitiveNames.Any(part => key.Contains(part, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static readonly string[] SensitiveNames =
-        ["password", "passwd", "secret", "credential", "token", "authorization", "apikey", "privatekey", "accesskey", "connectionstring", "cookie"];
 
     private static bool IsScalar(object value) =>
         value.GetType().IsPrimitive || value is string or decimal or Enum or Guid or DateTime or DateTimeOffset

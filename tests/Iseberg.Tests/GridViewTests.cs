@@ -62,6 +62,7 @@ public sealed class GridViewTests
                 '@heading'='@data'
                 Number=-13
                 Access_Token='never-save'
+                Passphrase='never-save'
                 Code=[securestring]::new()
                 Account=[pscredential]::new('never-save',[securestring]::new())
                 Nested=[pscustomobject]@{Password='never-save'}
@@ -80,7 +81,7 @@ public sealed class GridViewTests
         Assert.Contains("\"'@heading\"", csv);
         Assert.Contains("\"'@data\"", csv);
         Assert.Contains("\"-13\"", csv);
-        Assert.Equal(3, csv.Split("[redacted]").Length - 1);
+        Assert.Equal(4, csv.Split("[redacted]").Length - 1);
     }
 
     [Fact]
