@@ -112,6 +112,15 @@ public sealed class PromptField
             value = ElementType == typeof(bool) ? (object)flag : new SwitchParameter(flag);
         }
         else if (ElementType == typeof(string)) value = text;
+        else if (!ElementType.IsEnum && Type.GetTypeCode(ElementType) is >= TypeCode.SByte and <= TypeCode.UInt64)
+        {
+            // PowerShell's normal conversion can silently round fractional text to an integer.
+            try { value = Convert.ChangeType(text, ElementType, CultureInfo.CurrentCulture); }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                return $"Enter a whole number within the {ElementType.Name} range.";
+            }
+        }
         else if (!LanguagePrimitives.TryConvertTo(text, ElementType, CultureInfo.CurrentCulture, out value))
             return $"Enter a valid {ElementType.Name} value.";
         if (range?.MinRange is { } min && range.MaxRange is { } max && value is IComparable number &&

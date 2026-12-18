@@ -17,7 +17,7 @@ $sdk = & $dotnet --list-sdks | ForEach-Object {
 } | Sort-Object Version -Descending | Select-Object -First 1
 if (-not $sdk) { throw 'A .NET 10 or 11 SDK is required to compile the package checks.' }
 
-$results = [IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($ResultsDirectory)).FullName
+$results = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultsDirectory)).FullName
 $rows = [Collections.Generic.List[object]]::new()
 $issues = [Collections.Generic.List[string]]::new()
 $workbench = @('I', 9), @('T', 22), @('C', 10), @('D', 19), @('S', 13) | ForEach-Object {
@@ -69,7 +69,12 @@ function Invoke-HostChecks([string] $Worker, [string[]] $ExpectedIds, [int] $Tim
             if ($row.status -cne 'PASS') { $issues.Add("$($row.id) $($row.name) - $($row.evidence)") }
         }
         foreach ($id in $ExpectedIds) {
-            if (-not $seen.Contains($id)) { $issues.Add("$Worker did not report $id.") }
+            if ($seen.Contains($id)) { continue }
+            $reason = "$Worker did not report $id. Exit code $($process.ExitCode)."
+            $issues.Add($reason)
+            $rows.Add([pscustomobject]@{
+                id = $id; group = $Worker; name = 'Missing result'; status = 'ERROR'; evidence = $reason
+            })
         }
     }
     finally { $process.Dispose() }
@@ -98,11 +103,15 @@ try {
     Invoke-HostChecks -Worker 'Workbench' -ExpectedIds $workbench -TimeoutSeconds 230
     foreach ($id in $windows) { Invoke-HostChecks -Worker $id -ExpectedIds @($id) -TimeoutSeconds 50 }
 }
+catch {
+    $issues.Add($_.Exception.Message)
+    throw
+}
 finally {
     # Only the returned, newly created scratch directory is removed. Keep failure diagnostics.
     $temp.Delete($true)
     if ($rows.Count) { $rows | Export-Csv -LiteralPath (Join-Path $results 'Compatibility.csv') -Encoding utf8BOM }
-    if ($issues.Count) { $issues | Set-Content -LiteralPath (Join-Path $results 'Failures.txt') }
+    Set-Content -LiteralPath (Join-Path $results 'Failures.txt') -Value $issues
 }
 if ($issues.Count) { throw ("Interactive compatibility check failed." + [Environment]::NewLine + ($issues -join [Environment]::NewLine)) }
 Write-Host "Passed $($rows.Count) interactive compatibility checks against $([IO.Path]::GetFileName($Archive))."

@@ -17,6 +17,7 @@ public sealed partial class WorkbenchControl
             {
                 if (helpWindows.Remove(session, out var prior)) prior.Close();
                 var window = new CommandHelpWindow(document, settings.HelpView, SaveHelpViewAsync);
+                window.Title = PromptTitle(session, window.Title);
                 window.Closed += (_, _) =>
                 {
                     if (helpWindows.GetValueOrDefault(session) == window) helpWindows.Remove(session);

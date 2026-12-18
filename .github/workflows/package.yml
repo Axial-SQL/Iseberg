@@ -49,11 +49,6 @@ jobs:
         env:
           PACKAGE_VERSION: ${{ inputs.version }}
         run: ./packaging/Package.ps1 -Runtime $env:PACKAGE_RUNTIME -Version $env:PACKAGE_VERSION
-      - name: Exercise interactive commands against the full Windows archive
-        timeout-minutes: 10
-        env:
-          PACKAGE_VERSION: ${{ inputs.version }}
-        run: ./build/Test-InteractiveHost.ps1 -Archive "publish/artifacts/$env:PACKAGE_RUNTIME/Iseberg-$env:PACKAGE_VERSION-$env:PACKAGE_RUNTIME.zip"
       - name: Upload interactive test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

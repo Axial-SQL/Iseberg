@@ -65,7 +65,7 @@ internal static class RuntimeCheck
         var grid = false;
         void Answer(InputRequest request)
         {
-            if (answers.TryDequeue(out var value) && request.Secret == (value == "sample"))
+            if (request.Choices.Count == 0 && answers.TryDequeue(out var value) && request.Secret == (value == "sample"))
                 request.Response.TrySetResult(value);
             else
                 request.Response.TrySetCanceled();

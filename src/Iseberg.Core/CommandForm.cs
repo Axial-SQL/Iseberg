@@ -15,13 +15,21 @@ public sealed record CommandParameterDescription(
     public bool RequestsSecureString => TypeName.Contains("SecureString", StringComparison.OrdinalIgnoreCase);
     public bool IsSensitive => RequestsCredential || RequestsSecureString ||
         Kind is not (CommandParameterKind.Boolean or CommandParameterKind.Switch) &&
-        SensitiveNames.Any(part => Name.Contains(part, StringComparison.OrdinalIgnoreCase));
+        (HasSensitiveName(Name) || Aliases.Any(HasSensitiveName));
 
     public string? DefaultHint { get; init; }
     internal (decimal Min, decimal Max)? Range { get; init; }
 
+    internal static bool HasSensitiveName(string name)
+    {
+        var key = name.Replace("_", "").Replace("-", "").Replace(" ", "");
+        return key.Equals("Pwd", StringComparison.OrdinalIgnoreCase) ||
+            SensitiveNames.Any(part => key.Contains(part, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static readonly string[] SensitiveNames =
-        ["Password", "Passphrase", "Passwd", "Secret", "Token", "Credential", "ApiKey", "AccessKey", "PrivateKey", "ConnectionString"];
+        ["Password", "Passphrase", "Passwd", "Secret", "Token", "Credential", "Authorization",
+         "ApiKey", "AccessKey", "PrivateKey", "ConnectionString", "Cookie"];
 }
 
 public sealed record CommandParameterSetDescription(

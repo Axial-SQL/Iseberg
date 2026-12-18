@@ -74,6 +74,13 @@ public sealed class GridViewRequest
                 if (order == 0)
                     order = left.Key is not null ? left.Key.CompareTo(right.Key)
                         : StringComparer.CurrentCultureIgnoreCase.Compare(left.Text, right.Text);
+                else if (left.Key is double or decimal && right.Key is double or decimal)
+                {
+                    // Compare mixed numeric representations by value. Keep the type
+                    // order on a tie so rounded large integers still sort consistently.
+                    var numeric = Convert.ToDouble(left.Key).CompareTo(Convert.ToDouble(right.Key));
+                    if (numeric != 0) order = numeric;
+                }
                 return order == 0 ? a.Index.CompareTo(b.Index) : descending ? -Math.Sign(order) : Math.Sign(order);
             });
         return result;

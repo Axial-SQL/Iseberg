@@ -92,6 +92,11 @@ internal sealed class SessionExecution
         {
             if (started is null) return;
             var key = (update.SourceId, update.ActivityId);
+            // A script controls the text in every record. Retain at most one short line per field.
+            var activity = ProgressLabel(update.Activity, 256);
+            var status = ProgressLabel(update.Status, 512);
+            if (activity != update.Activity || status != update.Status)
+                update = update with { Activity = activity, Status = status };
             if (active.TryGetValue(key, out var node))
             {
                 recent.Remove(node);
@@ -109,6 +114,13 @@ internal sealed class SessionExecution
             }
             active.Add(key, recent.AddLast(update));
         }
+    }
+
+    private static string ProgressLabel(string? text, int limit)
+    {
+        if (text is null) return "";
+        if (text.Length > limit) text = text[..(char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit)] + "…";
+        return text.ReplaceLineEndings(" ");
     }
 
     public Snapshot Read()

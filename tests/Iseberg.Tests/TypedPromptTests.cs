@@ -34,7 +34,7 @@ public sealed class TypedPromptTests
     [Fact]
     public async Task TextHostRetriesInvalidNumbersAndCollectsTypedArraysInOrder()
     {
-        var input = new Queue<string>(["", "bad", "11", "5", "6", ""]);
+        var input = new Queue<string>(["", "bad", "1.5", "2147483648", "11", "5", "6", ""]);
         var result = await RunTextHost("""
             function Test-Input {
                 param([Parameter(Mandatory)][ValidateRange(1,10)][int]$Port, [Parameter(Mandatory)][int[]]$Values)

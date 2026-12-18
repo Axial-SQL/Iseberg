@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia.Threading;
 using Iseberg.Core;
 
 namespace Iseberg;
@@ -50,7 +51,11 @@ public sealed partial class WorkbenchControl
                 throw new InvalidOperationException("The script or session changed. Check the target and try again.");
         }
         VerifyTarget();
-        var dialog = new ScriptParametersWindow(description, $"{session.DisplayName} · Local · {Environment.MachineName}", presets, warning);
+        var dialog = new ScriptParametersWindow(description, $"{session.DisplayName} | Local | {Environment.MachineName}", presets, warning);
+        using var cancel = windowCancellation.Token.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (dialog.IsVisible) dialog.Close();
+        }));
         var command = await dialog.ShowDialog<string?>(HostWindow);
         if (command is not null) VerifyTarget();
         return command;

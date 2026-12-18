@@ -186,8 +186,24 @@ public sealed class GridViewWindow : Window
             rows.SelectedIndex = -1;
             rows.ItemsSource = visible = next;
             if (selected.Count > 0)
-                foreach (var row in next.Where(row => selected.Contains(row.Index)))
-                    rows.SelectedItems?.Add(row);
+            {
+                // Repeated SelectedItems.Add searches the entire source for each item.
+                // Restore contiguous ranges by view index and publish one change.
+                var selection = rows.Selection;
+                selection.BeginBatchUpdate();
+                try
+                {
+                    for (int i = 0; i < next.Count; i++)
+                    {
+                        if (!selected.Contains(next[i].Index)) continue;
+                        int start = i;
+                        while (i + 1 < next.Count && selected.Contains(next[i + 1].Index)) i++;
+                        if (start == i) selection.Select(i);
+                        else selection.SelectRange(start, i);
+                    }
+                }
+                finally { selection.EndBatchUpdate(); }
+            }
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested) { }
         catch (Exception error)

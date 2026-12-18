@@ -12,6 +12,24 @@ namespace Iseberg.Tests;
 public sealed class TerminalLaunchTests
 {
     [Fact]
+    public async Task WindowsBatchFilesCannotImplicitlyReinterpretLiteralArguments()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        foreach (var extension in new[] { ".cmd", ".BAT" })
+        {
+            var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + extension);
+            try
+            {
+                await File.WriteAllTextAsync(file, "@exit /b 0");
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    TerminalApplication.RunAsync(file, ["a %TEMP% & b"], Path.GetTempPath()));
+                Assert.Contains("command interpreter", error.Message);
+            }
+            finally { File.Delete(file); }
+        }
+    }
+
+    [Fact]
     public async Task LauncherUsesTheTabsLocationAndBindsArgumentsWithoutEchoOrFunctionLookup()
     {
         var folder = Directory.CreateTempSubdirectory("iseberg-terminal-");
@@ -69,6 +87,54 @@ public sealed class TerminalLaunchTests
             Assert.Equal(SessionState.Ready, control.Workbench.SelectedSession!.Engine.State);
         }
         finally { await control.DisposeAsync(); host.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task WindowsPickerLaunchesTheSavedScriptOnceWithLiteralArgumentsAndReturnsItsExitCode()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var control = new WorkbenchControl(new() { EnableCommandsPane = false });
+        var host = new Window { Content = control };
+        var folder = Directory.CreateTempSubdirectory("iseberg-terminal-");
+        var path = Path.Combine(folder.FullName, "test [1] & 2.ps1");
+        var result = Path.Combine(folder.FullName, "result.txt");
+        var previousPolicy = Environment.GetEnvironmentVariable("PSExecutionPolicyPreference");
+        try
+        {
+            host.Show();
+            await control.InitializeAsync();
+            var engine = control.Workbench.SelectedSession!.Engine;
+            await engine.ExecuteAsync("Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force");
+            var tab = control.CreateDocument(
+                "[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'result.txt'), ($args -join '|')); exit 5");
+            Assert.True(await control.SaveDocumentAsync(tab, path));
+            var entries = new ConcurrentQueue<OutputEntry>();
+            engine.Output += entries.Enqueue;
+            var opening = control.RunInTerminalAsync();
+            var dialog = await WaitForPickerAsync(host, opening);
+            dialog.FindControl<ComboBox>("TerminalMode")!.SelectedIndex = 1;
+            dialog.FindControl<TextBox>("TerminalArguments")!.Text = "argument-marker & $env:PATH\r\narg 2\r\n";
+            dialog.FindControl<CheckBox>("TerminalKeepOpen")!.IsChecked = false;
+            dialog.FindControl<Button>("TerminalUseScript")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var run = dialog.FindControl<Button>("TerminalRun")!;
+            Assert.True(run.IsEnabled);
+            run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await opening.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal("argument-marker & $env:PATH|arg 2", await File.ReadAllTextAsync(result));
+            Assert.DoesNotContain(entries, entry => entry.Text.Contains("argument-marker"));
+            await engine.ExecuteAsync("'status=' + $LASTEXITCODE");
+            Assert.Contains(entries, entry => entry.Kind == OutputKind.Output && entry.Text.Contains("status=5"));
+            Assert.Equal(SessionState.Ready, engine.State);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PSExecutionPolicyPreference", previousPolicy);
+            await control.DisposeAsync();
+            host.Close();
+            File.Delete(result);
+            File.Delete(path);
+            folder.Delete();
+        }
     }
 
     [AvaloniaFact]

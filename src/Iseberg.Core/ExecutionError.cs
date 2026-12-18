@@ -17,8 +17,11 @@ public sealed record ExecutionError(string Id, ErrorCategory Category, string? S
     }
 
     // Error IDs, exception messages, machine names, filenames and source code can all contain user data.
-    public string RedactedSummary() =>
-        $"PowerShell {PSVersionInfo.PSVersion} | {Category} | line {Line}, column {Column}";
+    public string RedactedSummary()
+    {
+        var summary = $"PowerShell {PSVersionInfo.PSVersion} | {Category}";
+        return Line <= 0 ? summary : summary + $" | line {Line}" + (Column > 0 ? $", column {Column}" : "");
+    }
 }
 
 public sealed partial class PowerShellSession
@@ -29,5 +32,5 @@ public sealed partial class PowerShellSession
         Volatile.Read(ref pendingCredential)?.Response.Task.IsCompleted == false ||
         Volatile.Read(ref pendingShowCommand)?.Response.Task.IsCompleted == false ||
         Volatile.Read(ref pendingCommandError)?.Response.Task.IsCompleted == false ||
-        Volatile.Read(ref pendingGrid) is { Wait: true };
+        Volatile.Read(ref pendingGrid) is { Wait: true, Response.Task.IsCompleted: false };
 }

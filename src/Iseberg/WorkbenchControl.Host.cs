@@ -63,7 +63,7 @@ public sealed partial class WorkbenchControl
             DisplaySession();
             var window = new Window
             {
-                Name = "CommandErrorPopup", Title = UiText.Get("CommandErrorTitle"), Width = 640, Height = 360,
+                Name = "CommandErrorPopup", Title = PromptTitle(session, UiText.Get("CommandErrorTitle")), Width = 640, Height = 360,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
                 Content = new TextBox
                 {
