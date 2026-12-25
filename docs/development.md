@@ -88,7 +88,7 @@ macOS ZIPs contain the full `.app` bundle; Unix ZIPs preserve executable permiss
 
 CI builds the Windows x64 MSI, full ZIP, and compact ZIP alongside the Windows tests, using `0.0.<run-number>-ci` versions. It also builds NuGet packages. Both CI and releases use the same reusable packaging workflow, including native compact runtime checks. CI uploads the packages as Actions artifacts.
 
-**Release packages** runs when a version tag (`v1.2.3` or `1.2.3`, optionally with a prerelease suffix) is pushed or a release is published. It builds from that tag, stamps both distributions and NuGet packages with the release version, and attaches the full packages, compact ZIPs, and `.nupkg` files directly to the release after all packaging jobs succeed. After uploading the release assets, it publishes `PoshTools.Iseberg.Core`, `PoshTools.Iseberg.Editor` and `PoshTools.ISEBerg` to nuget.org.
+**Release packages** runs when a version tag (`v1.2.3` or `1.2.3`, optionally with a prerelease suffix) is pushed or a release is published. It builds from that tag, stamps both distributions and NuGet packages with the release version, and attaches the full packages, compact ZIPs, and `.nupkg` files directly to the release after all packaging jobs succeed.
 
 A tag push creates a release if needed; prerelease tags create prereleases. Publishing an existing release preserves its title/body. The workflow needs `contents: write` only for uploading/creating releases.
 
@@ -96,18 +96,7 @@ Version numbers must fit MSI limits (major/minor at most 255, patch at most 6553
 
 ### NuGet packages
 
-Releases use [NuGet trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing), not a stored API key. Configure a trusted publishing policy on nuget.org with these GitHub settings:
-
-| Setting | Value |
-|---|---|
-| Repository owner | `alex-bochkov` |
-| Repository | `iseberg` |
-| Workflow file | `release.yml` (filename only, not `.github/workflows/release.yml`) |
-| Environment | Leave empty; the publishing job does not use a GitHub Actions environment |
-
-Choose the NuGet package owner and publishing scopes that cover `PoshTools.ISEBerg`, `PoshTools.Iseberg.Core` and `PoshTools.Iseberg.Editor`, including creating new packages for their first release. Add a **repository Actions secret** named `NUGET_USER` containing your nuget.org **profile username**, not your email address. A stored `NUGET_API_KEY` secret is no longer needed and can be removed.
-
-Only the publishing job has `id-token: write`. After downloading the built packages, `NuGet/login@v1` exchanges the GitHub OIDC token for a temporary API key, valid for one hour, immediately before pushing. Missing usernames or mismatched/inactive trusted policies fail authentication. Already-published package versions are skipped so tag/release events and workflow retries do not attempt to overwrite immutable NuGet versions.
+Download the three `.nupkg` files from the same [GitHub release](https://github.com/Axial-SQL/Iseberg/releases) and place them in a local package source. CI builds these packages as artifacts. The release workflow ends after uploading the assets to GitHub and does not publish to NuGet.org.
 
 All packages target .NET 10. `PoshTools.ISEBerg` provides the embeddable Avalonia `WorkbenchControl` and depends on the same release versions of `PoshTools.Iseberg.Core`, which contains the PowerShell engine, and `PoshTools.Iseberg.Editor`, which contains the shared engine-independent editor. The assembly names and C# namespaces are `Iseberg`, `Iseberg.Core` and `Iseberg.Editor`. The [NuGet hosting guide](nuget-hosting.md) documents installation, configuration, public operations, persistence, and lifetime management.
 
@@ -117,7 +106,7 @@ To build the same packages locally without publishing:
 dotnet pack Iseberg.slnx -c Release -p:Version=1.2.3 -p:ContinuousIntegrationBuild=true -o publish/nuget
 ```
 
-The output contains `PoshTools.ISEBerg.1.2.3.nupkg`, `PoshTools.Iseberg.Core.1.2.3.nupkg` and `PoshTools.Iseberg.Editor.1.2.3.nupkg`. Prerelease tags retain their suffix in the NuGet version. The release workflow publishes Core and Editor before their dependent UI package.
+The output contains `PoshTools.ISEBerg.1.2.3.nupkg`, `PoshTools.Iseberg.Core.1.2.3.nupkg` and `PoshTools.Iseberg.Editor.1.2.3.nupkg`. Prerelease tags retain their suffix in the NuGet version.
 
 Iseberg's script pane and Options preview use `PoshTools.Iseberg.Editor`, and the protected console shares its accessible text view, scoped styles and completion popup. There is no second workbench editing control. Workbench-specific adapters retain parser colors/diagnostics, folding and debugger adornments without introducing runtime dependencies into the editor package. The editor producer and independent consumers have committed dependency locks; restore with `--locked-mode`. Verify the default preview through actual package-only Fluent consumers with `.\build\Test-EditorPackage.ps1`; add `-NativeSmoke` on Windows. See the [editor hosting guide](editor-hosting.md) for its interface, extension seam, platform/license limits and host ownership. Packaging does not itself publish anything.
 
@@ -187,11 +176,11 @@ See [the architecture overview](architecture.md) for module responsibilities and
 
 ## Windows release signing
 
-Only the release workflow requests Azure OIDC for the Windows build. Local builds and push/PR CI stay unsigned. The full ZIP and MSI share the signed EXE and three Iseberg DLLs. The installer is signed after WiX validation. The compact ZIP contains a separately signed single-file EXE. Third-party dependencies and NuGet publishing are unchanged.
+Only the release workflow requests Azure OIDC for the Windows build. Local builds and push/PR CI stay unsigned. The full ZIP and MSI share the signed EXE and three Iseberg DLLs. The installer is signed after WiX validation. The compact ZIP contains a separately signed single-file EXE.
 
 Before merging, configure the GitHub environment `windows-signing`:
 
 1. Restrict deployments to release tags (`v*` and `[0-9]*`). Require maintainer review and verify the tag points to reviewed code before approving. The job runs scripts from the tag with signing authority.
-2. Give the Azure application the Artifact Signing Certificate Profile Signer role scoped to the intended certificate profile if it does not already have it. Add a federated credential for this repository and environment. Use issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the immutable subject `repo:alex-bochkov@13791336/iseberg@1489991321:environment:windows-signing`. Confirm the prefix in Settings > Actions > OIDC if the repository moves.
+2. Give the Azure application the Artifact Signing Certificate Profile Signer role scoped to the intended certificate profile if it does not already have it. Add a federated credential for this repository and environment. Use issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the immutable subject `repo:Axial-SQL@158242177/Iseberg@1489991321:environment:windows-signing`. Confirm the prefix in Settings > Actions > OIDC if the repository moves.
 3. Set environment secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and variables `AZURE_SUBSCRIPTION_ID`, `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`. No client secret or PFX is needed.
-4. Check the six verification lines in the signed Windows job for the expected publisher. Missing credentials, invalid signatures or missing timestamps block release uploads. NuGet publishing still needs its own `NUGET_USER` secret.
+4. Check the six verification lines in the signed Windows job for the expected publisher. Missing credentials, invalid signatures or missing timestamps block release uploads.

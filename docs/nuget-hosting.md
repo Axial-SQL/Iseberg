@@ -2,7 +2,7 @@
 
 Embed Iseberg's PowerShell workbench in your own Avalonia application, or use its engine without a UI.
 
-For **text editing only**, use the separate locally packable `PoshTools.Iseberg.Editor` module described in the [editor hosting guide](editor-hosting.md). Iseberg's Avalonia 12 workbench uses that same editor, but owns execution, sessions, output and prompts itself. None of these packages is currently confirmed published on nuget.org; build a local feed before installing.
+For **text editing only**, use the separate locally packable `PoshTools.Iseberg.Editor` module described in the [editor hosting guide](editor-hosting.md). Iseberg's Avalonia 12 workbench uses that same editor, but owns execution, sessions, output and prompts itself. Use the `.nupkg` files from [GitHub Releases](https://github.com/Axial-SQL/Iseberg/releases) or build them locally. This fork does not publish to NuGet.org.
 
 ## Packages and requirements
 
@@ -16,9 +16,10 @@ All packages target **.NET 10**. The UI uses **Avalonia/Desktop/Fluent 12.2.1** 
 
 **Migration:** rebuild Avalonia 11 hosts against Avalonia 12; resolving newer NuGet versions does not make old binaries compatible. The shared accessible editor's namespace is now `Iseberg.Editor`, and the script pane is `PowerShellEditorControl`. Use `WorkbenchControl.ScriptEditorView` for its supported interface rather than looking up a private named child. The app uses Fluent instead of Simple while preserving Iseberg's scoped system-color/style overrides.
 
-Install a released version, replacing `1.2.3` below with the version you need:
+Download all three `.nupkg` files from the same release into `./packages` and register that folder once as a local source. Replace `1.2.3` with the release version without the leading `v`.
 
 ```powershell
+dotnet nuget add source ./packages --name IsebergLocal
 dotnet add package PoshTools.ISEBerg --version 1.2.3
 ```
 
@@ -197,7 +198,7 @@ workbench.SelectSession(secondSession);
 
 `ScriptTab.Document` is an AvaloniaEdit `TextDocument` with independent undo history and breakpoint anchors; UI-thread edits synchronize to `ScriptTab.File`. Avoid mutating `ScriptTab.File.Text` directly while it belongs to a workbench.
 
-Additional file workflows include `OpenRemoteFileAsync`, `ReloadFileAsync`, and `CheckExternalFilesAsync`. The desktop `$psISE` subset is described in the [ISE compatibility guide](https://github.com/alex-bochkov/iseberg/blob/main/docs/ise-compatibility.md).
+Additional file workflows include `OpenRemoteFileAsync`, `ReloadFileAsync`, and `CheckExternalFilesAsync`. The desktop `$psISE` subset is described in the [ISE compatibility guide](https://github.com/Axial-SQL/Iseberg/blob/main/docs/ise-compatibility.md).
 
 ## Persistence and lifetime
 
@@ -245,7 +246,7 @@ var completion = await session.CompleteAsync("Get-Pro", 7);
 
 The engine serializes runspace operations, supplies parsed completion metadata, and exposes `Output`, `StateChanged`, `InputRequested`, `ProgressChanged`, and debugger/remoting events. An engine-only host must handle `InputRequested`, `ShowCommandRequested`, and `CommandErrorRequested` if its scripts use interactive input or graphical command flows; complete the request's `Response` or stop execution. These events can run on pipeline threads: schedule presentation and return from the handler rather than blocking or re-entering the same engine. Core hosting does not automatically load profiles, configure `$psISE`, or display dialogs.
 
-## Building and publishing
+## Building and using release packages
 
 To build packages locally without publishing:
 
@@ -255,6 +256,4 @@ dotnet pack Iseberg.slnx -c Release -p:Version=1.2.3 -p:ContinuousIntegrationBui
 
 This creates `PoshTools.ISEBerg.1.2.3.nupkg`, `PoshTools.Iseberg.Core.1.2.3.nupkg` and `PoshTools.Iseberg.Editor.1.2.3.nupkg`. The workbench/Core use this guide as their readme; the editor uses its separate hosting guide. XML documentation accompanies the assemblies.
 
-Releases use [NuGet trusted publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing). Register a nuget.org policy for repository owner `alex-bochkov`, repository `iseberg`, and workflow filename `release.yml`; leave its environment field empty. Choose publishing scopes covering `PoshTools.ISEBerg`, `PoshTools.Iseberg.Core` and `PoshTools.Iseberg.Editor`, including creating new packages for their first release. Add the repository Actions secret **`NUGET_USER`** with your nuget.org profile username (not your email address); no long-lived API key secret is required.
-
-The release publishing job uses GitHub OIDC and `NuGet/login@v1` to obtain a temporary API key immediately before pushing. Release tags supply all package versions, including prerelease suffixes. Publishing pushes Core and Editor before the UI package and skips already-published versions; authentication failures fail the job. CI only builds artifacts. See the [publishing setup](https://github.com/alex-bochkov/iseberg/blob/main/docs/development.md#nuget-packages) for the complete trusted-publisher configuration and the [release workflow documentation](https://github.com/alex-bochkov/iseberg/blob/main/docs/development.md#release-workflow) for desktop asset packaging.
+Copy the resulting packages into your local feed. Keep NuGet.org enabled for third-party dependencies. See the [release workflow](https://github.com/Axial-SQL/Iseberg/blob/main/docs/development.md#release-workflow) for details.
