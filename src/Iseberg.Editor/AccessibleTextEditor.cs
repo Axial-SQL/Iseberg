@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
+using Avalonia.Controls.Primitives;
 using AvaloniaEdit;
+using AvaloniaEdit.Search;
 
 namespace Iseberg.Editor;
 
@@ -9,6 +11,20 @@ public sealed class AccessibleTextEditor : TextEditor
 {
     protected override Type StyleKeyOverride => typeof(TextEditor);
     protected override AutomationPeer OnCreateAutomationPeer() => new EditorPeer(this);
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        // AvaloniaEdit 12.0 selects a match near the caret but reports the last index
+        // after a query change. Resolve the selected offset through its navigation API.
+        SearchPanel.PropertyChanged += (sender, args) =>
+        {
+            if (sender is not SearchPanel { IsOpened: true } panel || SelectionLength == 0) return;
+            if (args.Property == SearchPanel.SearchPatternProperty || args.Property == SearchPanel.MatchCaseProperty ||
+                args.Property == SearchPanel.WholeWordsProperty || args.Property == SearchPanel.UseRegexProperty)
+                panel.FindNext(SelectionStart);
+        };
+    }
 
     private sealed class EditorPeer : ControlAutomationPeer, IValueProvider
     {

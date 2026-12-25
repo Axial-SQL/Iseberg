@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using AvaloniaEdit;
 using Iseberg.Core;
 
@@ -20,20 +22,25 @@ public sealed partial class WorkbenchControl
     private void ToggleAllFolds()
     {
         if (folding is null) return;
-        var sections = folding.AllFoldings;
         // A collapsed parent hides its children, even when the children are still expanded.
         var hiddenUntil = -1;
         var collapse = false;
-        foreach (var section in sections)
+        foreach (var section in folding.AllFoldings)
         {
             if (section.StartOffset < hiddenUntil) continue;
             if (!section.IsFolded) { collapse = true; break; }
             hiddenUntil = section.EndOffset;
         }
 
+        SetAllFolds(collapse);
+    }
+
+    private void SetAllFolds(bool collapse)
+    {
+        if (folding is null) return;
         // AvaloniaEdit reopens folds containing a moving caret. Keep it on the visible header.
         var caret = ScriptEditor.CaretOffset;
-        foreach (var section in sections)
+        foreach (var section in folding.AllFoldings)
         {
             if (collapse && section.StartOffset < caret && caret < section.EndOffset)
             {
@@ -42,6 +49,66 @@ public sealed partial class WorkbenchControl
             }
             section.IsFolded = collapse;
         }
+    }
+
+    private bool CanGoToFunction => hostingOptions.ShowScriptPane && colorizer.Analysis?.Functions.Count > 0;
+
+    private void OnFunctionPickerOpened(object? sender, EventArgs e)
+    {
+        FunctionFilter.Text = "";
+        FilterFunctions();
+        FunctionFilter.Focus();
+    }
+
+    private void OnFunctionFilterChanged(object? sender, TextChangedEventArgs e) => FilterFunctions();
+
+    private void FilterFunctions()
+    {
+        var functions = colorizer.Analysis?.Functions ?? [];
+        var query = FunctionFilter.Text?.Trim();
+        if (!string.IsNullOrEmpty(query))
+            functions = functions.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        FunctionList.ItemsSource = functions;
+        FunctionList.SelectedIndex = functions.Count > 0 ? 0 : -1;
+        FunctionList.IsVisible = functions.Count > 0;
+        NoFunctionMatches.IsVisible = functions.Count == 0;
+    }
+
+    private void OnFunctionPickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (FunctionList.SelectedItem is ScriptFunction function) GoToFunction(function);
+        }
+        else if (e.Key is Key.Up or Key.Down && FunctionFilter.IsKeyboardFocusWithin && FunctionList.ItemCount > 0)
+        {
+            e.Handled = true;
+            FunctionList.SelectedIndex = Math.Clamp(FunctionList.SelectedIndex + (e.Key == Key.Down ? 1 : -1),
+                0, FunctionList.ItemCount - 1);
+            FunctionList.ScrollIntoView(FunctionList.SelectedIndex);
+        }
+    }
+
+    private void OnFunctionTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Control source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext is ScriptFunction function)
+            GoToFunction(function);
+    }
+
+    private void GoToFunction(ScriptFunction function)
+    {
+        FunctionButton.Flyout?.Hide();
+        // Ignore an old popup event after changing documents or editing the script.
+        if (colorizer.Analysis?.Functions.Contains(function) != true) return;
+        foreach (var fold in folding?.AllFoldings ?? [])
+            if ((fold.StartOffset <= function.StartOffset && function.StartOffset < fold.EndOffset) ||
+                (fold.StartOffset >= function.StartOffset && fold.EndOffset == function.EndOffset))
+                fold.IsFolded = false;
+        ScriptEditor.TextArea.ClearSelection();
+        ScriptEditor.CaretOffset = function.StartOffset;
+        ScriptEditor.ScrollTo(function.Line, ScriptEditor.TextArea.Caret.Column);
+        ScriptEditor.TextArea.Focus();
     }
 
     private void NavigateBrace(bool select)

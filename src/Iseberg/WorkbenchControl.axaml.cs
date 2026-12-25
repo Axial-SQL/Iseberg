@@ -452,7 +452,9 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         if (!settings.ShowOutlining || result.State != EditorAnalysisState.Pending)
             folding?.UpdateFoldings(settings.ShowOutlining && colorizer.Analysis is { } parsed
                 ? parsed.Folds.Select(f => new NewFolding(f.Start, f.End)) : [], -1);
-        FoldButton.IsEnabled = CanToggleFolds;
+        FoldButton.IsEnabled = ExpandAllButton.IsEnabled = CanToggleFolds;
+        FunctionButton.IsEnabled = CanGoToFunction;
+        if (!FunctionButton.IsEnabled && FunctionButton.Flyout is { IsOpen: true } picker) picker.Hide();
         DiagnosticButton.IsVisible = Diagnostics.IsVisible = !result.Diagnostics.IsEmpty;
         var count = result.Diagnostics.Length;
         DiagnosticCount.Text = count == 1 ? UiText.Get("SingleError") : string.Format(UiText.Get("ErrorCount"), count);
@@ -569,9 +571,15 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             case "Copy": if (editTarget is TextBox copyBox) copyBox.Copy(); else (editTarget as TextEditor ?? ScriptEditor).Copy(); break;
             case "Paste": if (editTarget is TextBox pasteBox) pasteBox.Paste(); else (editTarget as TextEditor ?? ScriptEditor).Paste(); break;
             case "SelectAll": if (editTarget is TextBox selectBox) selectBox.SelectAll(); else (editTarget as TextEditor ?? ScriptEditor).SelectAll(); break;
-            case "Find": ScriptEditorControl.ShowFind(); break;
+            case "Find":
+                completionTimer.Stop();
+                ScriptEditorControl.ShowFind();
+                break;
             case "Replace": await ReplaceAsync(); break;
             case "GoToLine": await GoToLineAsync(); break;
+            case "GoToFunction" when CanGoToFunction:
+                FunctionButton.Flyout?.ShowAt(FunctionButton.IsEffectivelyVisible ? FunctionButton : FileTabs);
+                break;
             case "MatchBrace": case "SelectBrace": NavigateBrace(action == "SelectBrace"); break;
             case "Run": if (session?.Engine.State == SessionState.Debugging) session.Engine.Resume(DebuggerResumeAction.Continue); else await RunScriptAsync(false); break;
             case "RunSelection": await RunScriptAsync(true); break;
@@ -662,6 +670,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             case "ZoomIn": ZoomSlider.Value = Math.Min(400, ZoomSlider.Value + 5); break;
             case "ZoomOut": ZoomSlider.Value = Math.Max(20, ZoomSlider.Value - 5); break;
             case "Fold" when CanToggleFolds: ToggleAllFolds(); break;
+            case "ExpandAll" when CanToggleFolds: SetAllFolds(false); break;
             case "FocusScript": ScriptEditor.TextArea.Focus(); break;
             case "FocusConsole": if (settings.Layout == "Maximized") { settings.Layout = "Top"; ApplySettings(); } FocusConsoleInput(); break;
             case "RefreshCommands": if (session is not null) await RefreshCommandsAsync(session); break;
@@ -1010,6 +1019,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             item.IsVisible = action switch
             {
                 "Commands" => hostingOptions.EnableCommandsPane,
+                "GoToFunction" => hostingOptions.ShowScriptPane,
                 "DebuggerPanes" => hostingOptions.EnableDebuggerPane,
                 "CheckForUpdates" => hostingOptions.EnableUpdateChecks,
                 _ => true
@@ -1042,7 +1052,8 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
                 "ExitRemoteSession" => ready && displayedSession?.Engine.IsRunspacePushed == true,
                 "ExecutionPolicy" => ready && OperatingSystem.IsWindows(),
                 "Snippets" or "CreateSnippet" => displayedFile is not null && !paused,
-                "Fold" => CanToggleFolds,
+                "Fold" or "ExpandAll" => CanToggleFolds,
+                "GoToFunction" => CanGoToFunction,
                 "Close" or "CloseSession" => displayedSession is not null,
                 "Save" or "SaveAs" or "Print" => displayedFile is not null,
                 "Encoding" => displayedFile is not null && ready && !closingInProgress,
@@ -1271,7 +1282,7 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             Key.F1 => ctrl ? "ShowCommand" : "Help",
             Key.Pause when ctrl => e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? "BreakAll" : "Stop",
             Key.N when ctrl => "New",
-            Key.O when ctrl => "Open",
+            Key.O when ctrl => shift ? "GoToFunction" : "Open",
             Key.P when ctrl => "Print",
             Key.S when ctrl => shift ? "SaveAs" : "Save",
             Key.W when ctrl => shift ? "CloseSession" : "Close",

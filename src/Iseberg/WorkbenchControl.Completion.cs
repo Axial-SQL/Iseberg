@@ -28,7 +28,7 @@ public sealed partial class WorkbenchControl
         var version = document.Version;
         var text = document.GetText(start, document.TextLength - start);
         var filter = await Task.Run(() => EditorAnalysis.CompletionFilter(text, caret - start), windowCancellation.Token);
-        if (windowClosed || closingInProgress || filter is null || !editor.IsKeyboardFocusWithin ||
+        if (windowClosed || closingInProgress || filter is null || !editor.TextArea.IsFocused ||
             editor.Document != document || caret != editor.CaretOffset || version.CompareAge(document.Version) != 0) return;
         Completion?.Close();
         await RequestCompletionAsync(editor, filter);

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -9,7 +10,6 @@ using Avalonia.Threading;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using AvaloniaEdit.Search;
 
 namespace Iseberg.Editor;
 
@@ -29,7 +29,6 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
         AvaloniaProperty.Register<PowerShellEditorControl, string>(nameof(EditorName), "PowerShell script editor");
 
     private readonly AccessibleTextEditor editor = new() { ShowLineNumbers = true };
-    private readonly SearchPanel search;
     private readonly EditorStyles editorStyles;
     private TextDocument document = new();
     private ITextSourceVersion? observedVersion;
@@ -55,7 +54,6 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
         Dispatcher.UIThread.VerifyAccess();
         observedVersion = document.Version;
         editor.Document = document;
-        search = SearchPanel.Install(editor);
         editorStyles = EditorCompletionPopup.Styles();
         Styles.Add(editorStyles);
         Content = editor;
@@ -178,8 +176,11 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
     public void ShowFind()
     {
         VerifyUsable();
-        search.Open();
-        search.Reactivate();
+        CancelCompletion();
+        // AvaloniaEdit installs its own panel with the editor template. Its Find command
+        // seeds the selection and focuses the search field after the first layout pass.
+        editor.ApplyTemplate();
+        AvaloniaEdit.ApplicationCommands.Find.Execute(null, editor.TextArea);
     }
 
     public void CloseCompletion()
@@ -341,6 +342,11 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
     {
         base.OnAttachedToVisualTree(e);
         if (disposed) return;
+        // The search template uses a static BasedOn reference. With a window-scoped
+        // theme the ToggleButton style must be visible inside AvaloniaEdit's dictionary.
+        if (this.TryFindResource(typeof(ToggleButton), out var theme) &&
+            editorStyles.Resources.MergedDictionaries.FirstOrDefault() is IResourceDictionary resources)
+            resources[typeof(ToggleButton)] = theme;
         var selection = Selection;
         SynchronizeVersion();
         editor.Document = document;
@@ -517,7 +523,7 @@ public sealed class PowerShellEditorControl : UserControl, IDisposable
         lifetime++;
         CancelWork();
         UnsubscribeDocument();
-        search.Uninstall();
+        if (editor.SearchPanel is { IsOpened: true } panel) panel.Close();
         editor.TextArea.Caret.PositionChanged -= OnCaretChanged;
         editor.TextArea.TextEntering -= OnTextEntering;
         editor.TextArea.TextEntered -= OnTextEntered;
