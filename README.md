@@ -115,4 +115,6 @@ dotnet test Iseberg.slnx -c Release --no-build
 
 ## License
 
-[MIT License](LICENSE) · Copyright (c) 2026 Adam Driscoll.
+Adam Driscoll created the [original Iseberg](https://github.com/adamdriscoll/iseberg). [Axial SQL](https://github.com/Axial-SQL) maintains this fork under the [MIT License](LICENSE).
+
+Our [ethical use statement](NOTICE) encourages peaceful, constructive use of Iseberg. It does not change the terms of the MIT License.
