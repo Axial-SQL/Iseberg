@@ -41,6 +41,7 @@
         <MenuItem Header="_Find..." InputGesture="Ctrl+F" Tag="Find" Click="OnAction" />
         <MenuItem Header="_Replace..." InputGesture="Ctrl+H" Tag="Replace" Click="OnAction" />
         <MenuItem Header="_Go to Line..." InputGesture="Ctrl+G" Tag="GoToLine" Click="OnAction" />
+        <MenuItem InputGesture="Ctrl+Shift+O" Tag="GoToFunction" Click="OnAction" />
         <MenuItem Header="Go to Matching _Brace" InputGesture="Ctrl+OemCloseBrackets" Tag="MatchBrace" Click="OnAction" />
         <MenuItem Header="Select to Matching Brace" InputGesture="Ctrl+Shift+OemCloseBrackets" Tag="SelectBrace" Click="OnAction" />
       </MenuItem>
@@ -53,6 +54,7 @@
         <MenuItem Header="Show _Line Numbers" Tag="LineNumbers" Click="OnAction" />
         <MenuItem Header="_Word Wrap" Tag="WordWrap" Click="OnAction" />
         <MenuItem Header="Expand / Collapse Outlining" Tag="Fold" Click="OnAction" />
+        <MenuItem Tag="ExpandAll" Click="OnAction" />
         <Separator />
         <MenuItem Header="Go to _Script Pane" InputGesture="Ctrl+I" Tag="FocusScript" Click="OnAction" />
         <MenuItem Header="Go to C_onsole Pane" InputGesture="Ctrl+D" Tag="FocusConsole" Click="OnAction" />
@@ -148,7 +150,43 @@
           <Button Classes="tool" Tag="Commands" Click="OnAction"><local:ToolbarIcon Kind="Commands" /></Button>
           <Button Classes="tool" Tag="DebuggerPanes" Click="OnAction"><local:ToolbarIcon Kind="DebuggerPanes" /></Button>
           <Button x:Name="FoldButton" Classes="tool" Tag="Fold" Click="OnAction"><local:ToolbarIcon Kind="Fold" /></Button>
+          <Button x:Name="ExpandAllButton" Classes="tool" Tag="ExpandAll" Click="OnAction"><local:ToolbarIcon Kind="ExpandAll" /></Button>
         </StackPanel>
+        <Button x:Name="FunctionButton" Classes="tool caption" Tag="GoToFunction" Margin="6,0,0,0"
+                BorderBrush="{DynamicResource BorderBrush}" IsEnabled="False">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <local:ToolbarIcon Kind="GoToFunction" />
+            <TextBlock Text="{local:Ui Functions}" VerticalAlignment="Center" />
+            <local:ToolbarIcon Kind="ChevronDown" Width="14" Height="14" />
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedLeft" Opened="OnFunctionPickerOpened">
+              <StackPanel Width="310" Spacing="6" KeyDown="OnFunctionPickerKeyDown"
+                          TextElement.FontFamily="{DynamicResource DesktopFontFamily}" TextElement.FontSize="{DynamicResource DesktopFontSize}">
+                <TextBox x:Name="FunctionFilter" PlaceholderText="{local:Ui FilterFunctions}" TextChanged="OnFunctionFilterChanged"
+                         AutomationProperties.Name="{local:Ui FilterFunctions}" />
+                <ListBox x:Name="FunctionList" MaxHeight="330" BorderThickness="0" Tapped="OnFunctionTapped"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="{local:Ui Functions}">
+                  <ListBox.Styles>
+                    <Style Selector="ListBoxItem">
+                      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                  </ListBox.Styles>
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="3,2">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Line}" Opacity="0.75" />
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="NoFunctionMatches" IsVisible="False" Text="{local:Ui NoMatch}" Margin="4" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
       </WrapPanel>
     </Border>
     <TabStrip Grid.Row="2" x:Name="SessionTabs" Classes="workbenchTabs" IsVisible="{Binding ShowSessionTabs}" ItemsSource="{Binding Sessions}" SelectedItem="{Binding SelectedSession}" SelectionChanged="OnSessionChanged" Background="{DynamicResource ControlBrush}">

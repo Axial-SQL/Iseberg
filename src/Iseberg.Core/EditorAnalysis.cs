@@ -3,7 +3,13 @@ using System.Management.Automation;
 
 namespace Iseberg.Core;
 
-public sealed record ScriptAnalysis(Token[] Tokens, ParseError[] Errors, IReadOnlyList<(int Start, int End)> Folds);
+/// <summary>A function or filter declaration with zero-based offsets (end exclusive) and a one-based line number.</summary>
+public sealed record ScriptFunction(string Name, int StartOffset, int EndOffset, int Line);
+
+public sealed record ScriptAnalysis(Token[] Tokens, ParseError[] Errors, IReadOnlyList<(int Start, int End)> Folds)
+{
+    public IReadOnlyList<ScriptFunction> Functions { get; init; } = [];
+}
 
 public static class EditorAnalysis
 {
@@ -113,7 +119,7 @@ public static class EditorAnalysis
 
     public static ScriptAnalysis Analyze(string text)
     {
-        Parser.ParseInput(text, out var tokens, out var errors);
+        var ast = Parser.ParseInput(text, out var tokens, out var errors);
         var stack = new Stack<Token>();
         var folds = new List<(int Start, int End)>();
         foreach (var token in tokens)
@@ -133,6 +139,14 @@ public static class EditorAnalysis
                      token.Extent.EndLineNumber > open.Extent.StartLineNumber)
                 folds.Add((open.Extent.StartOffset, token.Extent.EndOffset));
         }
-        return new(tokens, errors, folds.OrderBy(f => f.Start).ToArray());
+        return new(tokens, errors, folds.OrderBy(f => f.Start).ToArray())
+        {
+            Functions = ast.FindAll(node => node is FunctionDefinitionAst { Parent: not FunctionMemberAst },
+                    searchNestedScriptBlocks: true)
+                .Cast<FunctionDefinitionAst>()
+                .OrderBy(f => f.Extent.StartOffset)
+                .Select(f => new ScriptFunction(f.Name, f.Extent.StartOffset, f.Extent.EndOffset, f.Extent.StartLineNumber))
+                .ToArray()
+        };
     }
 }
