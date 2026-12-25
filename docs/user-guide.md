@@ -21,7 +21,7 @@
 
 ### Packages and file associations
 
-Download unsigned, self-contained packages from [GitHub Releases](https://github.com/alex-bochkov/iseberg/releases), or from the **Artifacts** section of a successful **Build and test** Actions run. See the [README installation table](../README.md#install-a-package) for platform packages and launch instructions.
+Download the [latest Windows release](https://github.com/Axial-SQL/Iseberg/releases/latest). The MSI and the `Iseberg.exe` files in both release ZIPs are digitally signed by **Alexey Bochkov** through Azure Artifact Signing. See the [README installation table](../README.md#install-a-package) for platform packages and launch instructions.
 
 The Windows MSI installs to Program Files with a Start menu shortcut. Its feature-selection page offers `.ps1`, `.psm1`, and `.psd1` registrations independently, off by default. Selecting one adds Iseberg to **Open with** and **Default apps**; choose Iseberg there to make it the default editor. Existing defaults and Windows' protected user choices are not overwritten.
 
@@ -29,7 +29,7 @@ MSI upgrades retain selected features; uninstall removes installed files, shortc
 
 The macOS app declares all three file types for Finder's **Open With**. Use **Get Info > Open with > Change All** to set a default if desired. Associated-file launches open documents for editing, never execute them. Windows/Linux ZIPs do not register file associations.
 
-**Packages are not signed or notarized yet:** Windows/macOS may warn or block launch according to local security policy. Native install/uninstall and desktop interaction across all platforms remain outside this implementation's verification scope.
+Local builds and artifacts from **Build and test** runs are unsigned. The local macOS build also skips notarization. Your organization's software policy may restrict installation. Native install/uninstall and desktop interaction across all platforms remain outside this implementation's verification scope.
 
 ### Command-line launch
 

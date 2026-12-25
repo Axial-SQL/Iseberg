@@ -8,7 +8,11 @@
 
 # Iseberg
 
-[![Windows build and tests](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml?query=branch%3Amain)
+> **Check out my other projects**<br>
+> [**Axial SQL Tools**](https://github.com/Axial-SQL/AxialSqlTools) - Format T-SQL, compare tables and export results in SSMS.<br>
+> [**Axial SQL CLR Toolkit**](https://github.com/Axial-SQL/AxialSqlClrToolkit) - Send HTML email and check disk space from T-SQL.
+
+[![Windows build and tests](https://github.com/Axial-SQL/Iseberg/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Axial-SQL/Iseberg/actions/workflows/build.yml?query=branch%3Amain)
 
 Iseberg is a desktop editor and debugger for **PowerShell 7** with the familiar layout of Windows PowerShell ISE. Write a script in the editor, run a few lines with **F8**, then inspect the results in the console below. The Commands pane lets you look up a cmdlet, fill in its parameters, and preview the command before running it.
 
@@ -23,21 +27,19 @@ Iseberg is a desktop editor and debugger for **PowerShell 7** with the familiar 
 
 ### Install a package
 
-For most Windows x64 users, **choose the full build**. It includes PowerShell and the .NET runtime.
+Download the [latest Windows x64 release](https://github.com/Axial-SQL/Iseberg/releases/latest). For most users, the MSI or full ZIP is the best choice. Both include PowerShell and the .NET runtime.
 
-1. Sign in to GitHub and open [Windows builds on main](https://github.com/alex-bochkov/iseberg/actions/workflows/build.yml?query=branch%3Amain).
-2. Choose a successful run and scroll to **Artifacts**. Download the artifact ending in `-win-x64` and extract it.
-3. Choose the installer or portable ZIP inside the extracted folder.
+**Release signing.** I sign the MSI installer and `Iseberg.exe` in both release ZIPs with my personal [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) profile. The publisher name is **Alexey Bochkov**. The full ZIP and MSI also include signed Iseberg DLLs.
 
 | Package | How to use it |
 | --- | --- |
 | **MSI installer** | Run the installer with administrator approval. Start Iseberg from the Start menu or run `pwsh_ise` in a new terminal. |
-| **Portable ZIP** | Extract the inner ZIP to a folder you can write to. Keep the files together and launch `Iseberg.exe`. |
-| **Compact ZIP** | Download the separate `-win-x64-compact` artifact and extract the ZIP inside it. Requires [x64 PowerShell 7.6.11 or a later 7.6.x patch](docs/development.md#compact-single-file-distribution). |
+| **Portable ZIP** | Extract the full ZIP to a folder you can write to. Keep the files together and launch `Iseberg.exe`. |
+| **Compact ZIP** | Extract the ZIP ending in `-win-x64-compact.zip` and launch `Iseberg.exe`. Requires [x64 PowerShell 7.6.11 or a later 7.6.x patch](docs/development.md#compact-single-file-distribution). |
 
 The MSI also lets you [open scripts from a terminal](docs/user-guide.md#command-line-launch). Opening a file does not run it.
 
-Build artifacts expire. If a download is unavailable, check [Releases](https://github.com/alex-bochkov/iseberg/releases) or [run from source](#run-from-source). Windows packages are unsigned, so your organization's software policy may restrict installation.
+For development builds, download the artifacts from a successful [Build and test run](https://github.com/Axial-SQL/Iseberg/actions/workflows/build.yml?query=branch%3Amain) or [run from source](#run-from-source). These builds are unsigned.
 
 ### Your first script
 
@@ -87,14 +89,16 @@ See the [full shortcut reference](docs/user-guide.md#workbench-and-keyboard-shor
 Automated packages target Windows x64. You can build the desktop app on [Windows, Linux, or macOS](docs/development.md#platform-support) with Git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ```powershell
-git clone https://github.com/alex-bochkov/iseberg.git
-cd iseberg
+git clone https://github.com/Axial-SQL/Iseberg.git
+cd Iseberg
 dotnet run --project src/Iseberg
 ```
 
 The standard build includes PowerShell. To open a script at startup, use `dotnet run --project src/Iseberg -- ./example.ps1`.
 
 ## Development
+
+**AI-assisted development.** I use AI for every update to this fork of Iseberg. I encourage you to use AI to review your code, too. Let AI help with the implementation so you can spend more time designing useful features and testing them with real PowerShell scripts.
 
 Run the Release build and tests from the repository root. The remoting tests need `pwsh` on `PATH` and use local named pipes.
 
