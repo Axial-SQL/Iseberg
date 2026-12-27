@@ -838,7 +838,7 @@ public sealed class DesktopTests
         var window = new MainWindow([], initializeOnOpen: false);
         var session = new SessionModel("PowerShell 1");
         var shortFile = new ScriptTab(new ScriptFile("run.ps1"));
-        var longFile = new ScriptTab(new ScriptFile(new string('a', 80) + ".ps1"));
+        var longFile = new ScriptTab(new ScriptFile(new string('a', 220) + ".ps1"));
         try
         {
             session.Files.Add(shortFile);
@@ -856,7 +856,8 @@ public sealed class DesktopTests
 
             Assert.Equal(window.FontSize, label.FontSize);
             Assert.True(first.Bounds.Width < second.Bounds.Width, $"Short tab {first.Bounds}, long tab {second.Bounds}");
-            Assert.InRange(second.Bounds.Width, 1, 220);
+            Assert.Equal(420, second.MaxWidth);
+            Assert.InRange(second.Bounds.Width, 221, 420);
             Assert.True(firstClose.IsVisible);
             Assert.False(secondClose.IsVisible);
             Assert.Equal(DesktopTheme.Brush("SelectionBrush"), first.BorderBrush);

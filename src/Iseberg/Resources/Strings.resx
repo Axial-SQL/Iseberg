@@ -176,7 +176,6 @@
   <data name="SaveAs" xml:space="preserve"><value>Save _As...</value></data>
   <data name="SaveAll" xml:space="preserve"><value>Save A_ll</value></data>
   <data name="Close" xml:space="preserve"><value>_Close</value></data>
-  <data name="RecentFiles" xml:space="preserve"><value>Recent _Files</value></data>
   <data name="NewSession" xml:space="preserve"><value>New _PowerShell Tab</value></data>
   <data name="CloseSession" xml:space="preserve"><value>Close PowerShell Tab</value></data>
   <data name="Exit" xml:space="preserve"><value>E_xit</value></data>

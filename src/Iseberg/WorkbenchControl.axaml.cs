@@ -979,7 +979,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
         }
         foreach (var item in ActionMenus())
         {
-            if (item == RecentMenu) { item.Header = UiText.Get("RecentFiles"); continue; }
             if (item.Tag is not string action) continue;
             var key = action switch { "Top" => "PaneTop", "Right" => "PaneRight", "Maximized" => "PaneMaximized", "Options" => "OptionsMenu", "CheckForUpdates" => "CheckForUpdatesMenu", _ => action };
             item.Header = UiText.Get(key);
