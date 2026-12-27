@@ -318,7 +318,12 @@ public sealed partial class WorkbenchControl
             };
             AutomationProperties.SetName(item, recent);
             ToolTip.SetTip(item, recent);
-            item.Click += async (_, _) => await GuardAsync(() => OpenFileAsync(recent));
+            item.Click += async (_, _) =>
+            {
+                // Selecting an open tab can rebuild the list before Avalonia dismisses the menu.
+                WorkbenchMenu.Close();
+                await GuardAsync(() => OpenFileAsync(recent));
+            };
             items.Insert(index++, item);
         }
     }

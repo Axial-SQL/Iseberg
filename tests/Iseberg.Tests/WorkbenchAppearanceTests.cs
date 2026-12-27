@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -135,10 +137,20 @@ public sealed class WorkbenchAppearanceTests
             control.Workbench.Sessions.Add(session);
             control.Workbench.SelectedSession = session;
 
+            void Click(Control target)
+            {
+                var point = target.TranslatePoint(new Point(5, 5), window)!.Value;
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+
             var file = control.FindControl<MenuItem>("FileMenu")!;
-            file.IsSubMenuOpen = true;
-            Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+            Click(file);
+            Assert.True(file.IsSubMenuOpen);
             var items = file.Items;
             Assert.Equal("CloseSession", Assert.IsType<MenuItem>(items[^6]).Tag);
             Assert.True(Assert.IsType<Separator>(items[^5]).IsVisible);
@@ -154,7 +166,8 @@ public sealed class WorkbenchAppearanceTests
             Assert.Equal("Exit", Assert.IsType<MenuItem>(items[^1]).Tag);
 
             var count = items.Count;
-            recent.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Click(label);
+            Assert.False(file.IsSubMenuOpen);
             Assert.Same(script, session.SelectedFile);
             Assert.Single(session.Files);
             Assert.Equal(count, items.Count);
