@@ -116,6 +116,74 @@ public sealed class WorkbenchAppearanceTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task FileMenuListsRecentPathsAboveExitAndReopensTheSelectedScript()
+    {
+        var first = Path.GetFullPath(Path.Combine("scripts", "report_daily.ps1"));
+        var second = Path.GetFullPath(Path.Combine(new string('a', 150), new string('b', 150), "report_daily.ps1"));
+        var preferences = new UserSettings { RecentFileCount = 2, RecentFiles = [first, second, "older.ps1"] };
+        await using var control = new WorkbenchControl(new() { CreateInitialSession = false, Preferences = preferences });
+        var window = new Window { Content = control, Width = 1180, Height = 780 };
+        window.Styles.Add(new Avalonia.Themes.Fluent.FluentTheme());
+        try
+        {
+            window.Show();
+            await control.InitializeAsync();
+            var session = new SessionModel("PowerShell 1");
+            var script = new ScriptTab(ScriptFile.FromBytes(second, []));
+            session.Files.Add(script);
+            control.Workbench.Sessions.Add(session);
+            control.Workbench.SelectedSession = session;
+
+            var file = control.FindControl<MenuItem>("FileMenu")!;
+            file.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var items = file.Items;
+            Assert.Equal("CloseSession", Assert.IsType<MenuItem>(items[^6]).Tag);
+            Assert.True(Assert.IsType<Separator>(items[^5]).IsVisible);
+            Assert.Equal(first, Assert.IsType<TextBlock>(Assert.IsType<MenuItem>(items[^4]).Header).Text);
+            var recent = Assert.IsType<MenuItem>(items[^3]);
+            var label = Assert.IsType<TextBlock>(recent.Header);
+            Assert.Equal(second, label.Text);
+            Assert.Equal(TextTrimming.PrefixCharacterEllipsis, label.TextTrimming);
+            Assert.True(label.Bounds.Width > 500, $"Recent path bounds: {label.Bounds}");
+            Assert.Equal(second, ToolTip.GetTip(recent));
+            Assert.Equal(second, AutomationProperties.GetName(recent));
+            Assert.True(Assert.IsType<Separator>(items[^2]).IsVisible);
+            Assert.Equal("Exit", Assert.IsType<MenuItem>(items[^1]).Tag);
+
+            var count = items.Count;
+            recent.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Same(script, session.SelectedFile);
+            Assert.Single(session.Files);
+            Assert.Equal(count, items.Count);
+            Assert.Equal(second, ToolTip.GetTip(Assert.IsType<MenuItem>(items[^4])));
+            Assert.Equal(first, ToolTip.GetTip(Assert.IsType<MenuItem>(items[^3])));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task DisabledRecentFilesLeaveOnlyOneSeparatorAboveExit()
+    {
+        var preferences = new UserSettings { RecentFileCount = 0, RecentFiles = ["hidden.ps1"] };
+        await using var control = new WorkbenchControl(new() { CreateInitialSession = false, Preferences = preferences });
+        var window = new Window { Content = control };
+        try
+        {
+            window.Show();
+            await control.InitializeAsync();
+            var file = control.FindControl<MenuItem>("FileMenu")!;
+            var visible = file.Items.OfType<Control>().Where(item => item.IsVisible).ToArray();
+            Assert.Equal("CloseSession", visible[^3].Tag);
+            Assert.IsType<Separator>(visible[^2]);
+            Assert.Equal("Exit", visible[^1].Tag);
+            Assert.DoesNotContain(file.Items.OfType<MenuItem>(), item => item.Tag is null);
+        }
+        finally { window.Close(); }
+    }
+
     [Fact]
     public void FileTooltipDisambiguatesSameNamePaths()
     {

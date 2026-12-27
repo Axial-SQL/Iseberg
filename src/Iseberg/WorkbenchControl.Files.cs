@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using System.Text;
 using Avalonia.Controls;
@@ -301,14 +303,24 @@ public sealed partial class WorkbenchControl
 
     private void PopulateRecentMenu()
     {
-        RecentMenu.Items.Clear();
+        var items = FileMenu.Items;
+        var index = items.IndexOf(RecentFilesSeparator) + 1;
+        for (var i = items.IndexOf(ExitSeparator) - 1; i >= index; i--)
+            items.RemoveAt(i);
+
+        RecentFilesSeparator.IsVisible = settings.RecentFiles.Count > 0 && settings.RecentFileCount > 0;
         foreach (var recent in settings.RecentFiles.Take(settings.RecentFileCount))
         {
-            var item = new MenuItem { Header = $"_{RecentMenu.Items.Count + 1} {recent.Replace("_", "__")}" };
+            // A text header keeps underscores literal and leaves the filename visible when space runs out.
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = recent, TextTrimming = TextTrimming.PrefixCharacterEllipsis }
+            };
+            AutomationProperties.SetName(item, recent);
+            ToolTip.SetTip(item, recent);
             item.Click += async (_, _) => await GuardAsync(() => OpenFileAsync(recent));
-            RecentMenu.Items.Add(item);
+            items.Insert(index++, item);
         }
-        RecentMenu.IsEnabled = RecentMenu.Items.Count > 0;
     }
 
     private async Task<bool> ConfirmSaveAsync(ScriptTab tab)

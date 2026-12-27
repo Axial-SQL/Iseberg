@@ -79,7 +79,6 @@
       <Setter Property="Margin" Value="0" />
       <Setter Property="Padding" Value="10,2,4,2" />
       <Setter Property="MinHeight" Value="30" />
-      <Setter Property="MaxWidth" Value="220" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0,2,0,0" />
       <Setter Property="Template">
@@ -114,9 +113,11 @@
       </Style>
     </Style>
     <Style Selector="TabStrip#FileTabs TabStripItem">
+      <Setter Property="MaxWidth" Value="420" />
       <Setter Property="AutomationProperties.Name" Value="{Binding File.Title}" />
     </Style>
     <Style Selector="TabStrip#SessionTabs TabStripItem">
+      <Setter Property="MaxWidth" Value="220" />
       <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
     </Style>
     <Style Selector="Menu">

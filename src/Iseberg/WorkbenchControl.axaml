@@ -8,7 +8,10 @@
         Background="{DynamicResource ControlBrush}" Foreground="{DynamicResource ControlTextBrush}">
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
     <Menu x:Name="WorkbenchMenu" Grid.Row="0">
-      <MenuItem Header="_File">
+      <MenuItem x:Name="FileMenu" Header="_File">
+        <MenuItem.Resources>
+          <x:Double x:Key="FlyoutThemeMaxWidth">1024</x:Double>
+        </MenuItem.Resources>
         <MenuItem Header="_New" InputGesture="Ctrl+N" Tag="New" Click="OnAction" />
         <MenuItem Header="_Open..." InputGesture="Ctrl+O" Tag="Open" Click="OnAction" />
         <MenuItem Header="_Save" InputGesture="Ctrl+S" Tag="Save" Click="OnAction" />
@@ -19,14 +22,14 @@
         <MenuItem Tag="Print" InputGesture="Ctrl+P" Click="OnAction" />
         <Separator />
         <MenuItem Header="_Close" InputGesture="Ctrl+W" Tag="Close" Click="OnAction" />
-        <MenuItem x:Name="RecentMenu" Header="Recent _Files" />
         <Separator />
         <MenuItem Header="New _PowerShell Tab" InputGesture="Ctrl+T" Tag="NewSession" Click="OnAction" />
         <MenuItem Tag="NewRemoteSession" Click="OnAction" />
         <MenuItem Tag="OpenRemoteFile" Click="OnAction" />
         <MenuItem Tag="ExitRemoteSession" Click="OnAction" />
         <MenuItem Header="Close PowerShell Tab" InputGesture="Ctrl+Shift+W" Tag="CloseSession" Click="OnAction" />
-        <Separator />
+        <Separator x:Name="RecentFilesSeparator" IsVisible="False" />
+        <Separator x:Name="ExitSeparator" />
         <MenuItem Header="E_xit" InputGesture="Alt+F4" Tag="Exit" Click="OnAction" />
       </MenuItem>
       <MenuItem Header="_Edit">
