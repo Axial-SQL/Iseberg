@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -27,9 +29,9 @@ public sealed class EditorNavigationTests
         }
         """;
 
-    private static async Task ShowScriptAsync(MainWindow window, SessionModel session)
+    private static async Task ShowScriptAsync(MainWindow window, SessionModel session, string script = Script)
     {
-        session.Files.Add(new ScriptTab(new ScriptFile("deploy.ps1") { Text = Script }));
+        session.Files.Add(new ScriptTab(new ScriptFile("deploy.ps1") { Text = script }));
         session.SelectedFile = session.Files[0];
         window.Workbench.Sessions.Add(session);
         window.Workbench.SelectedSession = session;
@@ -177,6 +179,116 @@ public sealed class EditorNavigationTests
             flyout.ShowAt(button);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("Get-NewValue", Assert.IsType<ScriptFunction>(Assert.Single(list.Items)).Name);
+        }
+        finally
+        {
+            await session.Engine.DisposeAsync();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task FunctionPickerSortsByNameOrLineAndNavigatesFilteredDuplicates()
+    {
+        const string script = """
+            function Move-Item {}
+            function get-Item {}
+            function Stop-Job {}
+            function Get-Item {}
+            """;
+        var window = new MainWindow([], initializeOnOpen: false);
+        var session = new SessionModel("PowerShell 1");
+        try
+        {
+            await ShowScriptAsync(window, session, script);
+            var button = window.FindControl<Button>("FunctionButton")!;
+            var flyout = Assert.IsType<Flyout>(button.Flyout);
+            var content = Assert.IsAssignableFrom<Control>(flyout.Content);
+            var list = content.GetLogicalDescendants().OfType<ListBox>().Single();
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+
+            void ClickHeader(string name)
+            {
+                var header = content.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == name);
+                var target = TopLevel.GetTopLevel(header)!;
+                var point = header.TranslatePoint(new Point(header.Bounds.Width / 2, header.Bounds.Height / 2), target)!.Value;
+                target.MouseDown(point, MouseButton.Left);
+                target.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            void AssertLines(params int[] lines) =>
+                Assert.Equal(lines, list.Items.Cast<ScriptFunction>().Select(f => f.Line));
+
+            AssertLines(1, 2, 3, 4);
+            ClickHeader("FunctionNameHeader");
+            AssertLines(2, 4, 1, 3);
+            ClickHeader("FunctionNameHeader");
+            AssertLines(3, 1, 2, 4);
+            ClickHeader("FunctionLineHeader");
+            AssertLines(1, 2, 3, 4);
+            ClickHeader("FunctionLineHeader");
+            AssertLines(4, 3, 2, 1);
+
+            flyout.Hide();
+            Dispatcher.UIThread.RunJobs();
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+            AssertLines(4, 3, 2, 1);
+            var popup = TopLevel.GetTopLevel(list)!;
+            popup.KeyTextInput("iTeM");
+            Dispatcher.UIThread.RunJobs();
+            AssertLines(4, 2, 1);
+            popup.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(flyout.IsOpen);
+            var editor = window.Editor.ScriptEditorView.TextEditor;
+            Assert.Equal(script.IndexOf("function Get-Item", StringComparison.Ordinal), editor.CaretOffset);
+        }
+        finally
+        {
+            await session.Engine.DisposeAsync();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task FunctionPickerReservesADraggableScrollbarOnlyWhenNeeded()
+    {
+        var window = new MainWindow([], initializeOnOpen: false);
+        var session = new SessionModel("PowerShell 1");
+        try
+        {
+            var script = string.Join('\n', Enumerable.Range(1, 120).Select(i => $"function Get-Item{i} {{}}"));
+            await ShowScriptAsync(window, session, script);
+            var button = window.FindControl<Button>("FunctionButton")!;
+            var flyout = Assert.IsType<Flyout>(button.Flyout);
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+
+            var content = Assert.IsAssignableFrom<Control>(flyout.Content);
+            var list = content.GetLogicalDescendants().OfType<ListBox>().Single();
+            var viewer = list.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var bar = viewer.GetVisualDescendants().OfType<ScrollBar>().Single(b => b.Orientation == Orientation.Vertical);
+            var thumb = bar.GetVisualDescendants().OfType<Thumb>().Single();
+            Assert.False(viewer.AllowAutoHide);
+            Assert.True(bar.Bounds.Width >= 18);
+            Assert.True(thumb.Bounds.Width >= 16 && thumb.Bounds.Height >= 32);
+
+            var popup = TopLevel.GetTopLevel(list)!;
+            var edge = thumb.TranslatePoint(new Point(thumb.Bounds.Width - 2, thumb.Bounds.Height / 2), popup)!.Value;
+            popup.MouseDown(edge, MouseButton.Left);
+            popup.MouseMove(edge + new Point(0, 80));
+            popup.MouseUp(edge + new Point(0, 80), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.Offset.Y > 0);
+            Assert.True(flyout.IsOpen);
+
+            content.GetLogicalDescendants().OfType<TextBox>().Single().Text = "Item120";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(list.Items);
+            Assert.False(bar.IsVisible);
         }
         finally
         {

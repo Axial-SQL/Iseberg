@@ -63,7 +63,7 @@ The toolbar groups files and sessions, editing, execution and pane layout. Run (
 
 Use **Collapse / Expand All** immediately to the right of the debugger (bug) icon, or choose **View > Expand / Collapse Outlining**. The first click collapses all visible blocks in the active script. When all top-level blocks are collapsed, the next click expands everything, including nested blocks. The adjacent **Expand All** button (also under **View**) opens every block, even when only some are collapsed. Both buttons are disabled when outlining is off or the script has no foldable blocks.
 
-Open **Functions** on the toolbar or press **Ctrl+Shift+O** to see functions and filters in the active script, in source order with line numbers. Type any part of a name to narrow the list. Click a row or use the arrow keys and Enter to jump to the definition. Iseberg opens the function and any enclosing blocks, leaving other folds alone.
+Open **Functions** on the toolbar or press **Ctrl+Shift+O** to see functions and filters in the active script, in source order with line numbers. Click **Name** or **Line** to sort, then click the same header again to reverse the order. The window remembers your choice when you reopen the list. Type any part of a name to narrow the list. Click a row or use the arrow keys and Enter to jump to the definition. Iseberg opens the function and any enclosing blocks, leaving other folds alone.
 
 Press **Ctrl+F** to search the current script, including folded text. Select text on one line first to use it as the search term. Enter moves to the next match, Shift+Enter moves to the previous one, and Esc returns focus to the script.
 
