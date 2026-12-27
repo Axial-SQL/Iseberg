@@ -233,6 +233,11 @@
   <data name="Functions" xml:space="preserve"><value>Functions</value></data>
   <data name="GoToFunction" xml:space="preserve"><value>Go to function</value></data>
   <data name="FilterFunctions" xml:space="preserve"><value>Filter functions</value></data>
+  <data name="Line" xml:space="preserve"><value>Line</value></data>
+  <data name="SortFunctionsByName" xml:space="preserve"><value>Sort by function name</value></data>
+  <data name="SortFunctionsByLine" xml:space="preserve"><value>Sort by line number</value></data>
+  <data name="SortAscending" xml:space="preserve"><value>Sorted ascending</value></data>
+  <data name="SortDescending" xml:space="preserve"><value>Sorted descending</value></data>
   <data name="FoldAll" xml:space="preserve"><value>Collapse / Expand All</value></data>
   <data name="FocusScript" xml:space="preserve"><value>Go to _Script Pane</value></data>
   <data name="FocusConsole" xml:space="preserve"><value>Go to C_onsole Pane</value></data>

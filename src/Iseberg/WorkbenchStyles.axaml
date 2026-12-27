@@ -68,6 +68,16 @@
       <Setter Property="Foreground" Value="{DynamicResource WindowTextBrush}" />
       <Setter Property="Padding" Value="4,2" />
     </Style>
+    <!-- Reserve space beside the line numbers and keep the thumb easy to grab. -->
+    <Style Selector="ListBox#FunctionList">
+      <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
+      <Style Selector="^ /template/ ScrollViewer /template/ ScrollBar:vertical">
+        <Setter Property="Width" Value="18" />
+        <Style Selector="^ /template/ Thumb">
+          <Setter Property="MinHeight" Value="32" />
+        </Style>
+      </Style>
+    </Style>
     <Style Selector="TabStripItem:selected">
       <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource WindowTextBrush}" />

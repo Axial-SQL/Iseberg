@@ -1,5 +1,7 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -51,11 +53,33 @@ public sealed partial class WorkbenchControl
         }
     }
 
+    private bool sortFunctionsByName;
+    private bool functionSortDescending;
+
     private bool CanGoToFunction => hostingOptions.ShowScriptPane && colorizer.Analysis?.Functions.Count > 0;
 
     private void OnFunctionPickerOpened(object? sender, EventArgs e)
     {
         FunctionFilter.Text = "";
+        ApplyFunctionSort();
+    }
+
+    private void OnFunctionSort(object? sender, RoutedEventArgs e)
+    {
+        var byName = sender == FunctionNameHeader;
+        functionSortDescending = byName == sortFunctionsByName && !functionSortDescending;
+        sortFunctionsByName = byName;
+        ApplyFunctionSort();
+    }
+
+    private void ApplyFunctionSort()
+    {
+        var arrow = functionSortDescending ? " ▼" : " ▲";
+        var status = UiText.Get(functionSortDescending ? "SortDescending" : "SortAscending");
+        FunctionNameHeader.Content = UiText.Get("Name") + (sortFunctionsByName ? arrow : "");
+        FunctionLineHeader.Content = UiText.Get("Line") + (sortFunctionsByName ? "" : arrow);
+        AutomationProperties.SetItemStatus(FunctionNameHeader, sortFunctionsByName ? status : "");
+        AutomationProperties.SetItemStatus(FunctionLineHeader, sortFunctionsByName ? "" : status);
         FilterFunctions();
         FunctionFilter.Focus();
     }
@@ -64,19 +88,30 @@ public sealed partial class WorkbenchControl
 
     private void FilterFunctions()
     {
-        var functions = colorizer.Analysis?.Functions ?? [];
+        IEnumerable<ScriptFunction> functions = colorizer.Analysis?.Functions ?? [];
         var query = FunctionFilter.Text?.Trim();
         if (!string.IsNullOrEmpty(query))
-            functions = functions.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        FunctionList.ItemsSource = functions;
-        FunctionList.SelectedIndex = functions.Count > 0 ? 0 : -1;
-        FunctionList.IsVisible = functions.Count > 0;
-        NoFunctionMatches.IsVisible = functions.Count == 0;
+            functions = functions.Where(f => f.Name.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        // Analysis supplies source order. Stable name sorting keeps duplicates in that order.
+        if (sortFunctionsByName)
+            functions = functionSortDescending
+                ? functions.OrderByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase)
+                : functions.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
+        else if (functionSortDescending)
+            functions = functions.Reverse();
+
+        FunctionList.ItemsSource = functions.ToArray();
+        var hasMatches = FunctionList.ItemCount > 0;
+        FunctionList.IsVisible = hasMatches;
+        NoFunctionMatches.IsVisible = !hasMatches;
+        FunctionList.SelectedIndex = hasMatches ? 0 : -1;
+        if (hasMatches) FunctionList.ScrollIntoView(0);
     }
 
     private void OnFunctionPickerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter)
+        if (e.Key == Key.Enter && (FunctionFilter.IsKeyboardFocusWithin || FunctionList.IsKeyboardFocusWithin))
         {
             e.Handled = true;
             if (FunctionList.SelectedItem is ScriptFunction function) GoToFunction(function);
