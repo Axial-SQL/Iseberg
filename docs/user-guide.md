@@ -79,6 +79,7 @@ The default view has a white script editor above the blue console, a Commands pa
 | New / close PowerShell tab | Ctrl+T / Ctrl+Shift+W |
 | Run script / continue debugging | F5 |
 | Run selection, or current line | F8 |
+| Copy from the editor or console while a script runs | Ctrl+C |
 | Stop execution | Ctrl+Break or Shift+F5 |
 | Toggle breakpoint | F9 |
 | Remove all breakpoints | Ctrl+Shift+F9 |

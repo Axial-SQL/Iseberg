@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -657,6 +658,39 @@ public sealed class DesktopTests
             File.Delete(path);
             File.Delete(settingsPath);
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("ScriptEditor", "Get-Date", Key.F5, RawInputModifiers.Shift)]
+    [InlineData("ConsoleEditor", "Start-Sleep", Key.Pause, RawInputModifiers.Control)]
+    public async Task CtrlCCopiesDuringExecutionAndOnlyTheStopShortcutInterrupts(
+        string pane, string selection, Key stopKey, RawInputModifiers stopModifiers)
+    {
+        var control = new WorkbenchControl(new() { EnableCommandsPane = false });
+        var window = new Window { Content = control };
+        try
+        {
+            window.Show();
+            await control.InitializeAsync();
+            control.CreateDocument("Get-Date");
+            var session = control.Workbench.SelectedSession!;
+            var execution = control.ExecuteAsync("Start-Sleep -Seconds 30");
+            await WaitForUiAsync(() => session.ConsoleDocument.Text.Contains("Start-Sleep"));
+
+            var editor = control.FindEditor(pane)!;
+            editor.TextArea.Focus();
+            editor.Select(editor.Text.IndexOf(selection, StringComparison.Ordinal), selection.Length);
+            window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+            Assert.Equal(selection, await window.Clipboard!.TryGetTextAsync());
+            Assert.Equal(SessionState.Running, session.Engine.State);
+
+            window.KeyPress(stopKey, stopModifiers, PhysicalKey.None, null);
+            window.KeyRelease(stopKey, stopModifiers, PhysicalKey.None, null);
+            await execution.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(SessionState.Ready, session.Engine.State);
+        }
+        finally { await control.DisposeAsync(); window.Close(); }
     }
 
     [AvaloniaFact]
