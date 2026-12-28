@@ -1298,7 +1298,6 @@ public sealed partial class WorkbenchControl : UserControl, IAsyncDisposable
             Key.D2 when ctrl => "Right",
             Key.D3 when ctrl => "Maximized",
             Key.C when ctrl && shift => "Commands",
-            Key.C when ctrl && displayedSession?.Engine.State is SessionState.Running or SessionState.Debugging or SessionState.NestedPrompt => "Stop",
             Key.Space when ctrl => "Complete",
             Key.OemPlus or Key.Add when ctrl => "ZoomIn",
             Key.OemMinus or Key.Subtract when ctrl => "ZoomOut",
